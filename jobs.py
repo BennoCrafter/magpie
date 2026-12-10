@@ -134,6 +134,8 @@ def _source(t, name):
 
 def _hardlink(src, dest):
     """Replaces what's at dest atomically, so an upgrade never leaves the episode missing (and keeps Jellyfin's watch state)."""
+    if dest.exists() and dest.samefile(src):
+        return  # already linked (an episode linked early); rename() would leave the tmp link behind
     dest.parent.mkdir(parents=True, exist_ok=True)
     tmp = dest.with_name(dest.name + ".magpie-tmp")
     tmp.unlink(missing_ok=True)

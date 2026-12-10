@@ -128,6 +128,7 @@ torrent2.update(state="uploading", progress=1)
 jobs.sync()
 j = store.job(jid2)
 assert j["status"] == "linked" and len(j["linked"]) == 2, j
+assert not list(lib.rglob("*.magpie-tmp"))  # re-linking an early episode leaves no temp link behind
 
 # --- settings and login ---
 for bad in [{"link_policy": "sometimes"}, {"discord_webhook": "http://evil"}, {"username": "ben"}, {"stalled_hours": "x"}]:
