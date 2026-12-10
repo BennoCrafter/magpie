@@ -4,8 +4,8 @@ Search torrent indexers (through Prowlarr) with fuzzy ranking, download with one
 files hardlinked into the Jellyfin library under their TMDB name.
 
 ```sh
-venv/bin/python test_magpie.py   # naming, matching and job flow self-check
-node search.test.mjs             # search ranking and badges self-check
+venv/bin/python tests/test_magpie.py   # naming, matching, job flow and routes
+node tests/search.test.mjs             # ranking, badges and filters
 ```
 
 - **Search:** every indexer is asked on its own, so fast ones show results right away. A second query with typos fixed

@@ -3,6 +3,7 @@ WORKDIR /app
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY *.py ./
+COPY services services
 COPY static static
 ENV MAGPIE_DATA=/app/data PORT=8000 PYTHONUNBUFFERED=1
 EXPOSE 8000

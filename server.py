@@ -1,3 +1,5 @@
+"""HTTP API and static files. Routes are tables of path -> handler; handlers get the query (GET) or JSON body (POST)."""
+
 import base64
 import json
 import os
@@ -8,9 +10,10 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-import clients
-import identify
 import jobs
+import naming
+import store
+from services import prowlarr
 
 STATIC = Path(__file__).parent / "static"
 CACHE_SECONDS = 600
@@ -33,19 +36,62 @@ def cached(key, fn):
     return value
 
 
+def search(query):
+    text, indexer = query.get("q", "").strip(), int(query.get("indexer", 0))
+    if not text:
+        raise ValueError("empty search")
+    return cached(("search", text.lower(), indexer),
+                  lambda: [{**r, **naming.release_info(r["title"])} for r in prowlarr.search(text, indexer)])
+
+
+def suggest(query):
+    text = query.get("q", "").strip()
+    return cached(("suggest", text.lower()), lambda: naming.clean_query(text))
+
+
+def add_job(body):
+    return {"id": jobs.add(body.get("title", ""), body.get("url"), body.get("size"), body.get("indexer"))}
+
+
+def test_webhook(body):
+    jobs.test_webhook(body.get("url"))
+    return {}
+
+
+GET = {
+    "/api/jobs": lambda q: store.jobs(),
+    "/api/settings": lambda q: store.public_settings(),
+    "/api/indexers": lambda q: cached("indexers", prowlarr.indexers),
+    "/api/suggest": suggest,
+    "/api/search": search,
+}
+POST = {
+    "/api/jobs": add_job,
+    "/api/settings": store.save_settings,
+    "/api/settings/test-webhook": test_webhook,
+}
+JOB_ACTIONS = {
+    "confirm": lambda job_id, body: jobs.confirm(job_id),
+    "cancel": lambda job_id, body: jobs.cancel(job_id),
+    "remove": lambda job_id, body: jobs.remove(job_id),
+    "unlink": lambda job_id, body: jobs.unlink(job_id),
+    "match": jobs.rematch,
+}
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=STATIC, **kwargs)
 
     def authorized(self):
         auth = self.headers.get("Authorization", "")
-        user, _, password = "", "", ""
+        user, password = "", ""
         if auth.startswith("Basic "):
             try:
                 user, _, password = base64.b64decode(auth[6:]).decode().partition(":")
             except ValueError:
                 pass
-        if jobs.check_login(user, password):
+        if store.check_login(user, password):
             return True
         self.send_response(401)
         self.send_header("WWW-Authenticate", 'Basic realm="magpie"')
@@ -57,49 +103,26 @@ class Handler(SimpleHTTPRequestHandler):
         if not self.authorized():
             return
         url = urlparse(self.path)
-        query = {k: v[0] for k, v in parse_qs(url.query).items()}
-        try:
-            if url.path == "/api/jobs":
-                return self.send_json(200, jobs.q("SELECT * FROM jobs ORDER BY id DESC"))
-            if url.path == "/api/settings":
-                return self.send_json(200, jobs.public_settings())
-            if url.path == "/api/indexers":
-                return self.send_json(200, cached("indexers", clients.indexers))
-            if url.path == "/api/suggest":
-                text = query.get("q", "").strip()
-                return self.send_json(200, cached(("suggest", text.lower()), lambda: identify.clean_query(text)))
-            if url.path == "/api/search":
-                text, indexer = query.get("q", "").strip(), int(query.get("indexer", 0))
-                if not text:
-                    return self.send_json(400, {"error": "empty search"})
-                return self.send_json(200, cached(("search", text.lower(), indexer), lambda: [
-                    {**r, **identify.release_info(r["title"])} for r in clients.search(text, indexer)]))
-        except Exception as e:
-            return self.send_json(502, {"error": str(e)})
-        return super().do_GET()
+        route = GET.get(url.path)
+        if not route:
+            return super().do_GET()
+        self.respond(lambda: route({k: v[0] for k, v in parse_qs(url.query).items()}))
 
     def do_POST(self):
         if not self.authorized():
             return
+        path = urlparse(self.path).path
+        route = POST.get(path)
+        if not route and (m := re.fullmatch(r"/api/jobs/(\d+)/(\w+)", path)) and m[2] in JOB_ACTIONS:
+            route = lambda body: JOB_ACTIONS[m[2]](int(m[1]), body) or {}  # noqa: E731
+        if not route:
+            return self.send_json(404, {"error": "not found"})
+        self.respond(lambda: route(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}")))
+
+    def respond(self, handler):
+        """Bad input -> 400, a failing backend (Prowlarr, qBittorrent, TMDB...) -> 502."""
         try:
-            body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}")
-            path = urlparse(self.path).path
-            if path == "/api/jobs":
-                jid = jobs.add(body.get("title", ""), body.get("url"), body.get("size"), body.get("indexer"))
-                return self.send_json(200, {"id": jid})
-            if path == "/api/settings":
-                return self.send_json(200, jobs.save_settings(body))
-            if path == "/api/settings/test-webhook":
-                jobs.test_webhook(body.get("url"))
-                return self.send_json(200, {})
-            m = re.fullmatch(r"/api/jobs/(\d+)/(confirm|cancel|remove|unlink|match)", path)
-            if m:
-                if m[2] == "match":
-                    jobs.rematch(int(m[1]), body)
-                else:
-                    getattr(jobs, m[2])(int(m[1]))
-                return self.send_json(200, {})
-            self.send_json(404, {"error": "not found"})
+            self.send_json(200, handler())
         except ValueError as e:
             self.send_json(400, {"error": str(e)})
         except Exception as e:

@@ -1,11 +1,14 @@
-import { search, score, describe, wanted, fits, scopeLabel, rank } from "./static/search.js";
+// Ranking, release badges and filters: node tests/search.test.mjs
+import { score, wanted, fits, rank } from "../static/rank.js";
+import { describe, scopeLabel } from "../static/release.js";
+import { FILTERS, view } from "../static/filters.js";
 import assert from "node:assert";
-const items = ["The.Lord.of.the.Rings.2001/", "Lord.of.War.2005/", "Inception (2010)/", "Interstellar.2014/", "Amélie (2001)/"].map(name => ({name}));
-const names = q => search(q, items).map(i => i.name);
-assert.equal(names("lord rings")[0], "The.Lord.of.the.Rings.2001/");
-assert.equal(names("inceptoin")[0], "Inception (2010)/");   // typo
-assert.equal(names("lotr")[0], "The.Lord.of.the.Rings.2001/"); // scattered letters
-assert.equal(names("amelie")[0], "Amélie (2001)/");           // accents
+const items = ["The.Lord.of.the.Rings.2001/", "Lord.of.War.2005/", "Inception (2010)/", "Interstellar.2014/", "Amélie (2001)/"];
+const best = (q) => items.filter((n) => score(q, n) > 0).sort((a, b) => score(q, b) - score(q, a))[0];
+assert.equal(best("lord rings"), "The.Lord.of.the.Rings.2001/");
+assert.equal(best("inceptoin"), "Inception (2010)/");   // typo
+assert.equal(best("lotr"), "The.Lord.of.the.Rings.2001/"); // scattered letters
+assert.equal(best("amelie"), "Amélie (2001)/");           // accents
 assert.equal(score("xyzq", "Inception"), 0);
 const d = (t) => describe(t);
 let r = d("The Mentalist (2011) S4E01-24 WEBRip 1080p HEVC AAC ITA ENG SUB ENG ITA Lullozzo");
@@ -48,4 +51,17 @@ assert.deepEqual(rank("obsession", pool).map((r) => r.title), [
   "Obsession 2023 S01 1080p WEB", "Obsession.1976.1080p.BluRay", "Fatal.Obsession.2019.1080p.WEB", "Murder Obsession (1981) [720p] [BluRay]"]);
 assert.equal(rank("obsesion", pool)[0].title, "Obsession 2023 S01 1080p WEB");  // typo still finds the exact title
 assert.equal(rank("obsession s1", pool)[0].title, "Obsession 2023 S01 1080p WEB"); // season token is not part of the title
+const rows = [
+  { title: "A", seeders: 9, size: 1, d: describe("Show S01 1080p x265 German") },
+  { title: "B", seeders: 3, size: 5, d: describe("Show S01 2160p x264 MULTi") },
+  { title: "C", seeders: 6, size: 3, d: describe("Show S01 720p x264 ITA") },
+];
+const titles = (state) => view([...rows], state, "").map((r) => r.title);
+assert.deepEqual(titles({ sort: "size" }), ["B", "C", "A"]);
+assert.deepEqual(titles({ sort: "relevance" }), ["A", "C", "B"]);           // no query: by seeders
+assert.deepEqual(titles({ res: "1080p", sort: "seeders" }), ["A"]);
+assert.deepEqual(titles({ lang: "DE", sort: "seeders" }), ["A", "B"]);      // MULTI counts for every language
+assert.deepEqual(titles({ codec: "x264", lang: "IT", sort: "seeders" }), ["C", "B"]);
+const audio = FILTERS.find((f) => f.key === "lang").options(rows, "");
+assert.deepEqual(audio.map(([v]) => v), ["", "DE", "IT"]);
 console.log("search ok");

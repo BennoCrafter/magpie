@@ -1,4 +1,4 @@
-"""Release name -> TMDB match with a confidence, and torrent files -> Jellyfin library paths."""
+"""Names: search text -> clean query, release name -> TMDB match with a confidence, torrent files -> library paths."""
 
 import difflib
 import re
@@ -7,7 +7,7 @@ from pathlib import Path
 
 from guessit import guessit
 
-import clients
+from services import llm, tmdb
 
 VIDEO = {".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".wmv", ".webm"}
 SUBS = {".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt"}
@@ -67,7 +67,7 @@ def clean_query(text):
         tag = f" S{season:02d}" + (f"E{int(ep):02d}" if ep else "")
     matches = candidates(title)
     if not matches and len(title) >= 3:
-        g = clients.llm_guess(title, clients.SPELL)
+        g = llm.guess(title, llm.SPELL)
         if g:
             matches = candidates(g["title"]) or [{"kind": "multi", "id": None, "title": g["title"], "original": "",
                                                    "year": None, "popularity": 0, "poster": None}]
@@ -79,11 +79,11 @@ def candidates(title):
     """TMDB results for a possibly misspelled title, best guess first."""
     if not norm(title):
         return []
-    found = clients.tmdb_search("multi", title)
+    found = tmdb.search("multi", title)
     if not found:  # TMDB has no typo tolerance: try the words alone and keep what resembles the whole
         for word in sorted(set(norm(title).split()), key=len, reverse=True):
             if len(word) >= 4:
-                found += [r for r in clients.tmdb_search("multi", word) if similar(title, r["title"]) >= 0.6]
+                found += [r for r in tmdb.search("multi", word) if similar(title, r["title"]) >= 0.6]
     seen, out = set(), []
     for r in sorted(found, key=lambda r: (-round(max(similar(title, r["title"]), similar(title, r["original"])), 1),
                                           -r["popularity"])):
@@ -105,7 +105,7 @@ def identify(name):
     m = match(kind, title, year) if title else None
     used_llm = False
     if not m:
-        g = clients.llm_guess(name)
+        g = llm.guess(name)
         if g:
             used_llm = True
             kind = g["type"] if g.get("type") in ("tv", "movie") else kind
@@ -129,7 +129,7 @@ def identify(name):
     if kind == "tv":
         if season is None:
             reasons.append("no season in the release name (taken from each file)")
-        elif season > (seasons := clients.tmdb_seasons(m["id"])):
+        elif season > (seasons := tmdb.seasons(m["id"])):
             conf = "low"
             reasons.append(f"season {season}, but TMDB knows {seasons}")
     return {"kind": kind, "id": m["id"], "title": m["title"], "year": m["year"], "season": season,
@@ -137,7 +137,7 @@ def identify(name):
 
 
 def match(kind, title, year=None):
-    results = clients.tmdb_search(kind, title, year) or (clients.tmdb_search(kind, title) if year else [])
+    results = tmdb.search(kind, title, year) or (tmdb.search(kind, title) if year else [])
     if not results:
         return None
     for r in results:
@@ -171,9 +171,12 @@ def sub_lang(path):
     return re.search(r"((?:\.[a-z]{2,3})?(?:\.forced|\.sdh)?)$", path.stem, re.I)[1].lower()
 
 
+def episode_tag(season, eps):
+    return f"S{season:02d}" + "-".join(f"E{e:02d}" for e in eps)
+
+
 def episode_dest(folder, base, season, eps, lang, ext):
-    tag = f"S{season:02d}" + "-".join(f"E{e:02d}" for e in eps)
-    return f"shows/{folder}/Season {season:02d}/{base} {tag}{lang}{ext}"
+    return f"shows/{folder}/Season {season:02d}/{base} {episode_tag(season, eps)}{lang}{ext}"
 
 
 def plan(m, files, library):
@@ -229,3 +232,11 @@ def overall(rows):
     if not any(r["dest"] for r in linked):
         return "low"
     return min((r["confidence"] for r in linked), key=RANK.get, default="low")
+
+
+def label(match, fallback):
+    """"Dexter - Resurrection (2025) S02" for messages, or the release name when nothing matched."""
+    if not (match or {}).get("id"):
+        return fallback
+    s = f"{match['title']} ({match['year']})" if match.get("year") else match["title"]
+    return s + (f" S{match['season']:02d}" if match.get("season") is not None else "")
