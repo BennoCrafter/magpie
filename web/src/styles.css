@@ -40,7 +40,7 @@
 }
 
 :root[data-glass] {
-  --surface: color-mix(in oklab, var(--panel) 62%, transparent);
+  --surface: color-mix(in oklab, var(--panel) 38%, transparent);
 }
 
 :root[data-font="rounded"] {
@@ -75,11 +75,12 @@
 
 html {
   scrollbar-color: var(--line) transparent;
+  background-color: var(--bg); /* a solid colour behind the gradient, for overscroll and browser chrome */
 }
 
 body {
   margin: 0;
-  min-height: 100vh;
+  min-height: 100dvh; /* dvh: on iPad/iPhone 100vh is taller than the visible page and scrolls */
   background: var(--bg);
   color: var(--fg);
   font: 15px/1.45 var(--font);
@@ -92,9 +93,12 @@ body {
   color: var(--fg);
 }
 
-:focus-visible {
-  outline: 2px solid var(--primary);
-  outline-offset: 2px;
+/* in a layer, so a component's own focus style (e.g. the search bar) can override it */
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
 }
 
 .surface {
@@ -102,7 +106,11 @@ body {
 }
 
 :root[data-glass] .surface {
-  backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(22px) saturate(1.6);
+  border-color: color-mix(in oklab, var(--fg) 14%, transparent);
+  box-shadow:
+    inset 0 1px 0 color-mix(in oklab, white 14%, transparent),
+    var(--shadow);
 }
 
 /* ---------- background: solid, gradient, drift, grain ---------- */
@@ -300,4 +308,24 @@ body::after {
 :root[data-motion="off"] *::after {
   animation: none !important;
   transition: none !important;
+}
+
+/* ---------- toasts (components/ui/toast.tsx) ---------- */
+
+.toast[data-opened] {
+  animation: fade-in 0.15s ease-out;
+}
+
+.toast[data-closed],
+.toast[data-swipe="end"] {
+  animation: fade-out 0.15s ease-in forwards;
+}
+
+.toast[data-swipe="move"] {
+  translate: var(--kb-toast-swipe-move-x) 0;
+}
+
+.toast[data-swipe="cancel"] {
+  translate: 0 0;
+  transition: translate 0.2s ease-out;
 }

@@ -7,8 +7,12 @@ import { query, runSearch } from "../state/search";
 import { Downloads, downloadsSummary } from "./Downloads";
 import { EmptyState } from "./EmptyState";
 import { Header } from "./Header";
+import { Login } from "./Login";
+import { ready } from "../state/settings";
+import { loginNeeded } from "../lib/api";
 import { Results } from "./Results";
 import { SearchBar } from "./SearchBar";
+import { SearchLog } from "./SearchLog";
 import { SettingsDialog } from "./Settings";
 import { Strip } from "./Strip";
 import { Toolbar } from "./Toolbar";
@@ -47,7 +51,7 @@ export function App() {
   });
 
   const header = () => (
-    <header class="top-0 z-20 border-b sm:sticky border-line/60 bg-bg/70 backdrop-blur-md">
+    <header class="top-0 z-20 border-b border-line/50 bg-surface/40 backdrop-blur-xl backdrop-saturate-150 sm:sticky">
       <div class="mx-auto max-w-[1200px] px-4 pt-4 pb-3 sm:px-7">
         <Header
           tabs={layout() === "tabs" ? { value: tab(), onChange: setTab } : undefined}
@@ -61,6 +65,7 @@ export function App() {
             </Show>
             <Show when={query()}>
               <Toolbar />
+              <SearchLog />
             </Show>
             <Show when={layout() === "strip"}>
               <Strip onOpen={() => setDownloadsOpen(true)} />
@@ -72,7 +77,7 @@ export function App() {
   );
 
   const body = () => (
-    <div class="mx-auto max-w-[1200px] px-4 sm:px-7">
+    <div class="mx-auto flex w-full max-w-[1200px] flex-1 flex-col px-4 sm:px-7">
       <Switch>
         <Match when={layout() === "tabs" && tab() === "downloads"}>
           <div class="mx-auto mt-4 mb-12 max-w-2xl">
@@ -96,18 +101,20 @@ export function App() {
   );
 
   return (
-    <>
+    // nothing until the first answer, so a signed-out browser never sees the app flash up before the login page
+    <Show when={ready()}>
+    <Show when={!loginNeeded()} fallback={<Login />}>
       <Show
         when={layout() === "column"}
         fallback={
-          <main>
+          <main class="flex min-h-dvh flex-col">
             {header()}
             {body()}
           </main>
         }
       >
         <div class="mx-auto grid min-h-screen max-w-[1500px] grid-cols-[minmax(0,1fr)_420px]">
-          <main class="min-w-0">
+          <main class="flex min-h-dvh min-w-0 flex-col">
             {header()}
             {body()}
           </main>
@@ -132,6 +139,7 @@ export function App() {
       <SettingsDialog open={settingsOpen()} onOpenChange={setSettingsOpen} />
       <ConfirmHost />
       <ToastHost />
-    </>
+    </Show>
+    </Show>
   );
 }

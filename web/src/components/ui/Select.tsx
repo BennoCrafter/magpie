@@ -11,6 +11,7 @@ export function Select(props: {
   onChange: (value: string) => void;
   class?: string;
 }) {
+  let trigger!: HTMLButtonElement;
   const selected = () => props.options.find((o) => o.value === props.value) ?? props.options[0];
   return (
     <K<SelectOption>
@@ -34,14 +35,17 @@ export function Select(props: {
       )}
     >
       {props.label && <K.Label class="mb-1.5 block text-[13px] text-muted">{props.label}</K.Label>}
-      <K.Trigger class="flex w-full items-center justify-between gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-left text-sm hover:border-muted data-[expanded]:border-primary">
+      <K.Trigger ref={trigger} class="flex w-full items-center justify-between gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-left text-sm hover:border-muted data-[expanded]:border-primary">
         <K.Value<SelectOption>>{(state) => state.selectedOption()?.label}</K.Value>
         <K.Icon>
           <Icon name="chevron" class="size-4 text-muted" />
         </K.Icon>
       </K.Trigger>
       <K.Portal>
-        <K.Content class="anim-pop z-50 min-w-[var(--kb-popper-anchor-width)] rounded-xl border border-line bg-panel p-1 shadow-card">
+        <K.Content
+          // a click on the trigger of an open dropdown closes it instead of closing and reopening
+          onPointerDownOutside={(e) => trigger.contains(e.target as Node) && e.preventDefault()}
+          class="anim-pop z-50 min-w-[var(--kb-popper-anchor-width)] rounded-xl border border-line bg-panel p-1 shadow-card">
           <K.Listbox class="max-h-72 overflow-y-auto outline-none" />
         </K.Content>
       </K.Portal>

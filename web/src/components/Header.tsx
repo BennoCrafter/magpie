@@ -1,7 +1,7 @@
 // Logo and version, the Search/Downloads tabs (tabs layout), the Downloads button with its progress ring, Settings.
 import { createResource, Show } from "solid-js";
 import { api } from "../lib/api";
-import { activeCount, overallProgress, reviewCount } from "../state/jobs";
+import { activeCount, reviewCount } from "../state/jobs";
 import { Icon } from "./ui/Icon";
 
 const RELEASES = "https://github.com/BennoCrafter/magpie/releases";
@@ -15,7 +15,7 @@ export function Header(props: {
   return (
     <div class="flex items-center gap-3">
       <a href="/" class="flex items-center gap-2.5 text-fg no-underline">
-        <img src="/icon.svg" alt="" class="size-8 rounded-lg" />
+        <img src="/icon.svg" alt="" class="size-8" />
         <span class="text-[22px] leading-none font-bold tracking-tight">magpie</span>
       </a>
       <Show when={version()}>
@@ -23,7 +23,7 @@ export function Header(props: {
           href={version() === "dev" ? RELEASES : `${RELEASES}/tag/${encodeURIComponent(version() ?? "")}`}
           target="_blank"
           rel="noopener"
-          class="rounded-full border border-line px-2 py-0.5 text-[11px] leading-none text-muted tabular-nums no-underline hover:border-primary hover:text-primary"
+          class="text-xs text-muted tabular-nums no-underline hover:text-primary"
         >
           {version()}
         </a>
@@ -49,7 +49,7 @@ export function Header(props: {
           onClick={props.onDownloads}
           class="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-[13px] hover:border-muted"
         >
-          <ProgressRing value={overallProgress()} active={activeCount() > 0} />
+          <Icon name="download" class="size-[15px]" />
           Downloads
           <Badges />
         </button>
@@ -94,26 +94,5 @@ export function Badges() {
         </span>
       </Show>
     </>
-  );
-}
-
-function ProgressRing(props: { value: number; active: boolean }) {
-  return (
-    <svg viewBox="0 0 20 20" class="size-4 -rotate-90" aria-hidden="true">
-      <circle cx="10" cy="10" r="8" fill="none" stroke="var(--line)" stroke-width="2.5" />
-      <Show when={props.active} fallback={<circle cx="10" cy="10" r="3" fill="var(--muted)" />}>
-        <circle
-          cx="10"
-          cy="10"
-          r="8"
-          fill="none"
-          stroke="var(--primary)"
-          stroke-width="2.5"
-          stroke-linecap="round"
-          stroke-dasharray={`${props.value * 50.3} 50.3`}
-          class="transition-[stroke-dasharray] duration-500"
-        />
-      </Show>
-    </svg>
   );
 }

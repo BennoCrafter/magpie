@@ -1,5 +1,5 @@
 // confirm() as a promise, drawn by <ConfirmHost/> instead of the browser's window.confirm.
-import { AlertDialog } from "@kobalte/core/alert-dialog";
+import * as AlertDialog from "@kobalte/core/alert-dialog"; // namespace import, see Modal.tsx
 import { createSignal, Show } from "solid-js";
 import { Button } from "./Button";
 
@@ -22,7 +22,7 @@ function answer(ok: boolean) {
 
 export function ConfirmHost() {
   return (
-    <AlertDialog open={open()} onOpenChange={(o) => !o && answer(false)}>
+    <AlertDialog.Root open={open()} onOpenChange={(o) => !o && answer(false)}>
       <AlertDialog.Portal>
         <AlertDialog.Overlay class="anim-fade fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]" />
         <div class="fixed inset-0 z-50 flex items-center justify-center p-4">
@@ -42,6 +42,6 @@ export function ConfirmHost() {
           </Show>
         </div>
       </AlertDialog.Portal>
-    </AlertDialog>
+    </AlertDialog.Root>
   );
 }

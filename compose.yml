@@ -5,14 +5,16 @@ services:
     restart: unless-stopped
     env_file: .env                 # TMDB_KEY, PROWLARR_KEY, QBIT_USER, QBIT_PASS, JELLYFIN_KEY (see .env.example)
     environment:
-      - TZ=${TZ}
-      - PROWLARR_URL=http://host.docker.internal:9696
-      - QBIT_URL=http://host.docker.internal:8090
-      - JELLYFIN_URL=http://host.docker.internal:8096
-      - OLLAMA_URL=http://host.docker.internal:11434
+      - TZ=${TZ:-UTC}
+      - PROWLARR_URL=${PROWLARR_URL:-http://host.docker.internal:9696}
+      - QBIT_URL=${QBIT_URL:-http://host.docker.internal:8090}
+      - JELLYFIN_URL=${JELLYFIN_URL:-http://host.docker.internal:8096}
+      - OLLAMA_URL=${OLLAMA_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      - host.docker.internal:host-gateway   # Linux has no host.docker.internal by default
     ports:
       - "8014:8000"
     volumes:
-      - ${DATA}:/app/data          # jobs.db, settings.json
+      - ${DATA:-./data}:/app/data          # jobs.db, settings.json
       # downloads and library in one mount, so finished files can be hardlinked into Jellyfin
-      - ${DATA}/../media:/media
+      - ${DATA:-./data}/../media:/media

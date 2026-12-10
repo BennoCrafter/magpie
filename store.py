@@ -1,11 +1,13 @@
 """Persistent state under data/: download jobs in SQLite, settings (with the login) in a JSON file."""
 
 import hashlib
+import hmac
 import json
 import os
 import secrets
 import sqlite3
 import threading
+import time
 from pathlib import Path
 
 from services.notify import DISCORD_PREFIXES
@@ -152,3 +154,39 @@ def check_login(username: str, password: str) -> bool:
     return secrets.compare_digest(username, s["username"]) and secrets.compare_digest(
         _hash(password, salt), digest
     )
+
+
+# --- login sessions: a signed cookie instead of the browser's own login prompt ---
+
+SESSION_DAYS = 30
+
+
+def auth_enabled() -> bool:
+    s = settings()
+    return bool(s["username"] and s["password"])
+
+
+def _secret() -> bytes:
+    f = DATA / "secret"
+    if not f.exists():
+        f.write_text(secrets.token_hex(32))
+        f.chmod(0o600)
+    return f.read_text().encode()
+
+
+def _sign(username: str, expires: int) -> str:
+    # the stored password hash is signed too, so changing the login signs every browser out
+    message = f"{username}|{expires}|{settings()['password']}".encode()
+    return hmac.new(_secret(), message, hashlib.sha256).hexdigest()
+
+
+def session_token() -> str:
+    expires = int(time.time()) + SESSION_DAYS * 86400
+    return f"{expires}.{_sign(settings()['username'], expires)}"
+
+
+def check_session(token: str) -> bool:
+    expires, _, signature = token.partition(".")
+    if not expires.isdigit() or int(expires) < time.time():
+        return False
+    return hmac.compare_digest(signature, _sign(settings()["username"], int(expires)))

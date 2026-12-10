@@ -1,7 +1,7 @@
 // One download job: what it was matched to and how sure magpie is, progress, and what you can do with it.
 import { DropdownMenu } from "@kobalte/core/dropdown-menu";
 import { createEffect, createSignal, type JSX, Show } from "solid-js";
-import { api, type Job, type JobAction } from "../lib/api";
+import { api, type Confidence, type Job, type JobAction } from "../lib/api";
 import { size } from "../lib/format";
 import { highlighted, loadJobs } from "../state/jobs";
 import { FilesTable } from "./FilesTable";
@@ -18,7 +18,7 @@ const STATUS: Record<Job["status"], { label: string; color: string }> = {
   cancelled: { label: "Cancelled", color: "text-muted" },
 };
 
-const CONFIDENCE_COLOR = { high: "var(--ok)", medium: "var(--warn)", low: "var(--danger)" };
+const CONFIDENCE_COLOR: Record<Confidence, string> = { high: "text-ok", medium: "text-warn", low: "text-danger" };
 
 function matchTitle(j: Job) {
   const m = j.match;
@@ -39,8 +39,9 @@ function progressInfo(j: Job) {
   return parts.join(" · ");
 }
 
-export function JobCard(props: { job: Job }) {
+export function JobCard(props: { job: Job; collapsed?: boolean }) {
   const j = () => props.job;
+  const [expanded, setExpanded] = createSignal(!props.collapsed);
   const [error, setError] = createSignal("");
   const [picking, setPicking] = createSignal(false);
   const [filesOpen, setFilesOpen] = createSignal<boolean | null>(null); // null: open only when a file needs a fix
@@ -91,6 +92,20 @@ export function JobCard(props: { job: Job }) {
   };
 
   return (
+    <Show
+      when={expanded() || highlighted() === j().id}
+      fallback={
+        <button
+          type="button"
+          onClick={() => setExpanded(true)}
+          class="surface flex w-full cursor-pointer items-center gap-3 rounded-xl border border-line px-3.5 py-2.5 text-left hover:border-muted"
+        >
+          <span class="min-w-0 flex-1 truncate text-[13px] font-medium">{matchTitle(j())}</span>
+          <span class={`shrink-0 text-xs font-semibold ${STATUS[j().status].color}`}>{STATUS[j().status].label}</span>
+          <Icon name="chevron" class="size-3.5 shrink-0 -rotate-90 text-muted" />
+        </button>
+      }
+    >
     <article
       ref={card}
       id={`job-${j().id}`}
@@ -98,7 +113,6 @@ export function JobCard(props: { job: Job }) {
       classList={{ "ring-2 ring-primary": highlighted() === j().id }}
     >
       <div class="flex items-start gap-3">
-        <Gauge score={j().match?.score} label={confidence()} confirmed={!!j().confirmed} />
         <div class="min-w-0 flex-1">
           <h3 class="text-[15px] leading-snug font-semibold">{matchTitle(j())}</h3>
           <p class="mt-0.5 truncate text-xs text-muted" title={j().title}>
@@ -120,8 +134,14 @@ export function JobCard(props: { job: Job }) {
         />
       </div>
       <div class="mt-1.5 flex items-center justify-between gap-2 text-xs tabular-nums">
-        <span class={is("downloading") ? "text-muted" : `font-semibold ${STATUS[j().status].color}`}>
-          {is("downloading") ? progressInfo(j()) : STATUS[j().status].label}
+        <span>
+          <span class={is("downloading") ? "text-muted" : `font-semibold ${STATUS[j().status].color}`}>
+            {is("downloading") ? progressInfo(j()) : STATUS[j().status].label}
+          </span>
+          <Show when={j().match?.id}>
+            <span class="text-muted"> · </span>
+            <MatchCertainty score={j().match?.score} label={confidence()} confirmed={!!j().confirmed} />
+          </Show>
         </span>
         <Show when={canApprove()}>
           <Button variant="primary" size="sm" onClick={() => run(() => api.jobAction(j().id, "confirm"))}>
@@ -153,48 +173,41 @@ export function JobCard(props: { job: Job }) {
         initial={j().match?.title || ""}
         onPick={(kind, id) => run(() => api.pickTitle(j().id, kind, id)).then(() => setPicking(false))}
       />
+      <Show when={props.collapsed}>
+        <button type="button" class="mt-2 cursor-pointer text-xs text-muted hover:text-fg" onClick={() => setExpanded(false)}>
+          Collapse
+        </button>
+      </Show>
     </article>
+    </Show>
   );
 }
 
-/** Match confidence as a ring with the percentage, coloured by the label the linking policy uses. */
-function Gauge(props: { score?: number; label: "low" | "medium" | "high"; confirmed: boolean }) {
-  const value = () => props.score ?? { high: 90, medium: 70, low: 30 }[props.label];
-  const title = () =>
-    props.confirmed ? "You approved this match" : `${props.score != null ? `${props.score}% sure` : props.label} about this match`;
+/** How sure the match is: "98% match", coloured by the label the linking policy uses. */
+function MatchCertainty(props: { score?: number; label: Confidence; confirmed: boolean }) {
   return (
-    <div class="relative grid size-11 shrink-0 place-items-center" title={title()}>
-      <svg viewBox="0 0 36 36" class="absolute inset-0 -rotate-90">
-        <circle cx="18" cy="18" r="15.5" fill="none" stroke="var(--line)" stroke-width="3" />
-        <circle
-          cx="18"
-          cy="18"
-          r="15.5"
-          fill="none"
-          stroke={props.confirmed ? "var(--ok)" : CONFIDENCE_COLOR[props.label]}
-          stroke-width="3"
-          stroke-linecap="round"
-          stroke-dasharray={`${(value() / 100) * 97.4} 97.4`}
-          class="transition-[stroke-dasharray] duration-500"
-        />
-      </svg>
-      <Show when={!props.confirmed} fallback={<Icon name="check" class="size-4 text-ok" />}>
-        <span class="text-[11px] font-bold tabular-nums">{props.score != null ? `${props.score}%` : props.label}</span>
-      </Show>
-    </div>
+    <Show when={!props.confirmed} fallback={<span class="text-ok">approved</span>}>
+      <span class={CONFIDENCE_COLOR[props.label]} title="How sure magpie is about the title it picked">
+        {props.score != null ? `${props.score}%` : props.label} match
+      </span>
+    </Show>
   );
 }
 
 function ActionsMenu(props: { job: Job; onPick: () => void; onFiles: () => void; onAct: (a: JobAction) => void }) {
   const j = () => props.job;
+  let trigger!: HTMLButtonElement;
   const is = (...statuses: Job["status"][]) => statuses.includes(j().status);
   return (
     <DropdownMenu gutter={4} placement="bottom-end">
-      <DropdownMenu.Trigger class="cursor-pointer rounded-lg p-1.5 text-muted hover:bg-hover hover:text-fg" aria-label="More actions">
+      <DropdownMenu.Trigger ref={trigger} class="cursor-pointer rounded-lg p-1.5 text-muted hover:bg-hover hover:text-fg" aria-label="More actions">
         <Icon name="more" />
       </DropdownMenu.Trigger>
       <DropdownMenu.Portal>
-        <DropdownMenu.Content class="anim-pop z-50 min-w-[220px] rounded-xl border border-line bg-panel p-1 shadow-card outline-none">
+        <DropdownMenu.Content
+          // the trigger toggles the menu itself; without this, the outside-press closes it and the click reopens it
+          onPointerDownOutside={(e) => trigger.contains(e.target as Node) && e.preventDefault()}
+          class="anim-pop z-50 min-w-[220px] rounded-xl border border-line bg-panel p-1 shadow-card outline-none">
           <Show when={is("downloading", "review", "linked") && j().match}>
             <MenuItem icon="pencil" onSelect={props.onPick} hint="Pick the right movie or show">
               Change title…

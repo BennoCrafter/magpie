@@ -4,9 +4,10 @@ import { api, type Release } from "../lib/api";
 import { ago, size } from "../lib/format";
 import { flyToDownloads } from "../lib/fx";
 import { scopeLabel } from "../lib/release";
-import { loadJobs } from "../state/jobs";
+import { loadJobs, setDownloadsOpen } from "../state/jobs";
 import { isOther, results, searching, visible } from "../state/search";
 import { Icon } from "./ui/Icon";
+import { toast } from "./ui/toast";
 
 const [added, setAdded] = createSignal<ReadonlySet<string>>(new Set());
 
@@ -141,6 +142,10 @@ function DownloadButton(props: { release: Release }) {
       setAdded((s) => new Set(s).add(props.release.url));
       flyToDownloads(button);
       loadJobs();
+      toast(props.release.title, "ok", {
+        title: "Downloading",
+        action: { label: "Show downloads", onClick: () => setDownloadsOpen(true) },
+      });
     } catch (err) {
       setError((err as Error).message);
     } finally {

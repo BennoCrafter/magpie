@@ -13,9 +13,10 @@ ruff format . && ruff check .          # Python style
 The UI is Solid + TypeScript + Tailwind in `web/` (`pnpm build` writes `web/dist`, which `server.py` serves; the
 Docker image builds it). Appearance and layout are per browser, in Settings → Appearance.
 
-`dev/dev.sh` searches minibob's Prowlarr for real (TMDB and Ollama too), but downloads go to `dev/fake_qbit.py`: it
+`dev/dev.sh` searches your Prowlarr for real (TMDB and Ollama too), but downloads go to `dev/fake_qbit.py`: it
 reads the file list, "downloads" in 30 s by writing tiny stand-in files, then stops seeding, so linking and cleanup
-run end to end into `dev/media/library`. Put `TMDB_KEY` and `PROWLARR_KEY` in `.env`.
+run end to end into `dev/media/library`. Put `TMDB_KEY` and `PROWLARR_KEY` in `.env`, plus `PROWLARR_URL` and
+`OLLAMA_URL` if they don't run on localhost.
 
 - **Search:** every indexer is asked on its own, so fast ones show results right away. A second query with typos fixed
   (TMDB, then the LLM) runs alongside. Results are cached for 10 minutes.
@@ -32,5 +33,7 @@ run end to end into `dev/media/library`. Put `TMDB_KEY` and `PROWLARR_KEY` in `.
 **Release:** publish a GitHub Release `vX.Y.Z`; the workflow tests, then pushes `ghcr.io/bennocrafter/magpie` (`X.Y.Z`,
 `X.Y`, `X`, `latest`; amd64 + arm64). The version shows next to the logo.
 
-Runs as the homie app `magpie` on minibob from `:latest` (`compose.yml`, secrets in `.env`, see `.env.example`):
-`homie update magpie` pulls the newest release.
+**Run it:** copy `compose.yml` and `.env.example` (as `.env`) to the server, fill in the keys, `docker compose up -d`,
+then open port 8014. Service URLs default to Prowlarr, qBittorrent, Jellyfin and Ollama on the Docker host; set
+`PROWLARR_URL` etc. in `.env` otherwise. Data goes to `./data`, downloads and library to `./media` (or set `DATA`).
+`docker compose pull && docker compose up -d` updates to the newest release.

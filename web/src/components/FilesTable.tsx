@@ -9,6 +9,23 @@ import { Icon } from "./ui/Icon";
 const numberInput =
   "w-11 rounded-md border border-line bg-panel px-1.5 py-0.5 text-center text-xs tabular-nums outline-none focus:border-primary";
 
+function FileProgress(props: { value: number }) {
+  return (
+    <div class="mt-1 flex items-center gap-2">
+      <div class="h-1 flex-1 overflow-hidden rounded-full bg-hover">
+        <div
+          class="h-full rounded-full transition-[width] duration-500"
+          classList={{ "bg-primary": props.value < 1, "bg-ok": props.value >= 1 }}
+          style={{ width: `${Math.round(props.value * 100)}%` }}
+        />
+      </div>
+      <span class="w-8 text-right text-[10px] text-muted tabular-nums">
+        {props.value >= 1 ? "done" : `${Math.round(props.value * 100)}%`}
+      </span>
+    </div>
+  );
+}
+
 export function FilesTable(props: {
   job: Job;
   open: boolean | null;
@@ -18,7 +35,8 @@ export function FilesTable(props: {
   const rows = () => (props.job.files ?? []).filter((f) => f.skip !== "not a video");
   const problems = () => rows().filter((f) => !f.skip && f.confidence === "low").length;
   const tv = () => props.job.match?.kind === "tv";
-  const open = () => props.open ?? problems() > 0;
+  const downloading = () => props.job.status === "downloading";
+  const open = () => props.open ?? (problems() > 0 || (downloading() && rows().length > 1));
   // edits by file name; the server's numbers show until you change them
   const [edits, setEdits] = createSignal<Record<string, { season: string; episodes: string }>>({});
   const [saving, setSaving] = createSignal(false);
@@ -73,6 +91,9 @@ export function FilesTable(props: {
                   <div class="truncate text-[11px] text-muted" title={f.dest ?? undefined}>
                     {f.skip ? f.skip : f.dest ? `→ ${f.dest}` : <span class="text-danger">{f.reason}</span>}
                   </div>
+                  <Show when={downloading() && !f.skip}>
+                    <FileProgress value={f.progress ?? 0} />
+                  </Show>
                 </div>
                 <Show when={tv() && !f.skip}>
                   <div class="flex shrink-0 items-center gap-1 text-[11px] text-muted">

@@ -3,7 +3,13 @@ import { api, type Settings } from "../lib/api";
 
 /** Server-side settings (store.py). Appearance is per browser, see lib/appearance.ts. */
 export const [settings, setSettings] = createSignal<Settings | null>(null);
+/** The first answer came back, so we know whether this browser must sign in first. */
+export const [ready, setReady] = createSignal(false);
 
 export async function loadSettings() {
-  setSettings(await api.settings());
+  try {
+    setSettings(await api.settings());
+  } finally {
+    setReady(true);
+  }
 }

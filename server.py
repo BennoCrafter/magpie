@@ -7,6 +7,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Hashable
+from http.cookies import SimpleCookie
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -85,25 +86,43 @@ JOB_ACTIONS = {
 }
 
 
+COOKIE = "magpie_session"
+PUBLIC = {"/api/login", "/api/logout", "/api/version"}  # reachable before logging in, like the page itself
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=STATIC, **kwargs)
 
     def authorized(self) -> bool:
-        auth = self.headers.get("Authorization", "")
-        user, password = "", ""
+        """The page and its assets are public (it shows the login form); the API needs the session cookie."""
+        path = urlparse(self.path).path
+        if not path.startswith("/api/") or path in PUBLIC or not store.auth_enabled():
+            return True
+        cookie = SimpleCookie(self.headers.get("Cookie", "")).get(COOKIE)
+        if cookie and store.check_session(cookie.value):
+            return True
+        auth = self.headers.get("Authorization", "")  # scripts may still send HTTP Basic auth
         if auth.startswith("Basic "):
             try:
                 user, _, password = base64.b64decode(auth[6:]).decode().partition(":")
             except ValueError:
-                pass
-        if store.check_login(user, password):
-            return True
-        self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="magpie"')
-        self.send_header("Content-Length", "0")
-        self.end_headers()
+                user, password = "", ""
+            if store.check_login(user, password):
+                return True
+        # no WWW-Authenticate header: that would make the browser show its own login prompt
+        self.send_json(401, {"error": "login required"})
         return False
+
+    def login(self, body: dict) -> None:
+        if not store.check_login(str(body.get("username", "")), str(body.get("password", ""))):
+            time.sleep(1)  # slows down password guessing
+            return self.send_json(401, {"error": "Wrong username or password"})
+        cookie = f"{COOKIE}={store.session_token()}; Max-Age={store.SESSION_DAYS * 86400}; Path=/; HttpOnly; SameSite=Lax"
+        self.send_json(200, {}, cookie)
+
+    def logout(self) -> None:
+        self.send_json(200, {}, f"{COOKIE}=; Max-Age=0; Path=/; HttpOnly; SameSite=Lax")
 
     def do_GET(self):
         if not self.authorized():
@@ -121,11 +140,14 @@ class Handler(SimpleHTTPRequestHandler):
         route = POST.get(path)
         if not route and (m := re.fullmatch(r"/api/jobs/(\d+)/(\w+)", path)) and m[2] in JOB_ACTIONS:
             route = lambda body: JOB_ACTIONS[m[2]](int(m[1]), body) or {}  # noqa: E731
+        body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}")
+        if path == "/api/login":
+            return self.login(body)
+        if path == "/api/logout":
+            return self.logout()
         if not route:
             return self.send_json(404, {"error": "not found"})
-        self.respond(
-            lambda: route(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}"))
-        )
+        self.respond(lambda: route(body))
 
     def respond(self, handler: Callable[[], Any]) -> None:
         """Bad input -> 400, a failing backend (Prowlarr, qBittorrent, TMDB...) -> 502."""
@@ -136,9 +158,11 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception as e:
             self.send_json(502, {"error": str(e)})
 
-    def send_json(self, status: int, body: Any) -> None:
+    def send_json(self, status: int, body: Any, cookie: str | None = None) -> None:
         data = json.dumps(body).encode()
         self.send_response(status)
+        if cookie:
+            self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()

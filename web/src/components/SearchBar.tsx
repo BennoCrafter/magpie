@@ -26,6 +26,7 @@ export function SearchBar(props: { value: string; onSubmit: (text: string) => vo
   const submit = (text = input.value) => {
     input.value = text.trim();
     close();
+    input.blur(); // on a phone or iPad this also puts the keyboard away
     if (input.value) props.onSubmit(input.value);
   };
 
@@ -46,9 +47,13 @@ export function SearchBar(props: { value: string; onSubmit: (text: string) => vo
   };
 
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === "Escape") {
+      close();
+      input.blur();
+      return;
+    }
     const count = suggestions().length;
     if (!open() || !count) return;
-    if (e.key === "Escape") return close();
     if (e.key === "Enter" && selected() >= 0) {
       e.preventDefault();
       return submit(suggestions()[selected()].fill);
@@ -59,11 +64,23 @@ export function SearchBar(props: { value: string; onSubmit: (text: string) => vo
   };
 
   const outside = (e: MouseEvent) => !form.contains(e.target as Node) && close();
+  // Cmd+F (Ctrl+F) jumps to the search box instead of the browser's find-in-page
+  const shortcut = (e: KeyboardEvent) => {
+    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f" && !e.shiftKey && !e.altKey) {
+      e.preventDefault();
+      input.focus();
+      input.select();
+    }
+  };
   onMount(() => {
     input.value = props.value;
     document.addEventListener("click", outside);
+    document.addEventListener("keydown", shortcut);
   });
-  onCleanup(() => document.removeEventListener("click", outside));
+  onCleanup(() => {
+    document.removeEventListener("click", outside);
+    document.removeEventListener("keydown", shortcut);
+  });
 
   return (
     <form
@@ -87,13 +104,13 @@ export function SearchBar(props: { value: string; onSubmit: (text: string) => vo
         aria-controls="suggestions"
         onInput={onInput}
         onKeyDown={onKeyDown}
-        class="surface w-full rounded-xl border border-line py-3 pr-3.5 pl-11 text-base text-fg shadow-card outline-none placeholder:text-muted focus:border-primary focus:ring-3 focus:ring-primary-soft"
+        class="w-full rounded-2xl border border-fg/10 focus-visible:outline-none bg-panel/45 py-3 pr-3.5 pl-11 text-base text-fg shadow-card backdrop-blur-xl backdrop-saturate-150 outline-none transition-[border-color,box-shadow,background-color] placeholder:text-muted focus:border-fg/25 focus:bg-panel/65 focus:shadow-[0_0_0_4px_color-mix(in_oklab,var(--fg)_6%,transparent),var(--shadow)]"
       />
       <Show when={open()}>
         <div
           id="suggestions"
           role="listbox"
-          class="anim-pop absolute inset-x-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-xl border border-line bg-panel p-1 shadow-card"
+          class="anim-pop absolute inset-x-0 top-[calc(100%+6px)] z-30 overflow-hidden rounded-2xl border border-fg/10 bg-panel/80 p-1 shadow-card backdrop-blur-xl backdrop-saturate-150"
           data-expanded
         >
           <For each={suggestions()}>

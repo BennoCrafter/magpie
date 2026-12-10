@@ -1,5 +1,9 @@
 // The server's JSON API and the shapes it returns (see server.py, jobs.py, naming.py, store.py).
+import { createSignal } from "solid-js";
 import type { Description } from "./release";
+
+/** True once the API answered 401: the app then shows the login page (components/Login.tsx). */
+export const [loginNeeded, setLoginNeeded] = createSignal(false);
 
 export type Kind = "tv" | "movie";
 export type Confidence = "low" | "medium" | "high";
@@ -60,6 +64,7 @@ export type JobFile = {
   reason: string | null;
   season?: number;
   episodes?: number[];
+  progress?: number; // 0–1, while the job downloads
 };
 
 export type Job = {
@@ -77,6 +82,8 @@ export type Job = {
   linked: string[] | null;
   error: string | null;
   stalled_since: number | null;
+  created: number; // unix seconds
+  finished: number | null;
 };
 
 export type Settings = {
@@ -100,6 +107,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
       ? {}
       : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const r = await fetch(path, init);
+  if (r.status === 401 && path !== "/api/login") setLoginNeeded(true);
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || r.statusText);
   return data as T;
@@ -108,6 +116,8 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 const q = encodeURIComponent;
 
 export const api = {
+  login: (username: string, password: string) => call<object>("/api/login", { username, password }),
+  logout: () => call<object>("/api/logout", {}),
   version: () => call<{ version: string }>("/api/version"),
   indexers: () => call<Indexer[]>("/api/indexers"),
   search: (query: string, indexer: number) => call<Omit<Release, "d">[]>(`/api/search?q=${q(query)}&indexer=${indexer}`),

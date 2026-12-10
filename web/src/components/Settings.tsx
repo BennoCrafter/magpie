@@ -1,4 +1,5 @@
-// Settings: server-side ones (saved with the Save button) and Appearance (per browser, applied as you change it).
+// Settings: server-side ones save themselves a moment after each change (login only with its button, so a
+// half-typed username can't lock you out). Appearance and the search log are per browser and apply right away.
 import { Tabs } from "@kobalte/core/tabs";
 import { createEffect, createSignal, For, type JSX, Show } from "solid-js";
 import { createStore, unwrap } from "solid-js/store";
@@ -7,6 +8,7 @@ import { FILTERS } from "../lib/filters";
 import { LANGS } from "../lib/release";
 import { applyDefaultFilters } from "../state/search";
 import { setSettings, settings } from "../state/settings";
+import { appearance, setAppearance } from "../lib/appearance";
 import { AppearancePanel } from "./AppearancePanel";
 import { Button } from "./ui/Button";
 import { Field } from "./ui/Field";
@@ -44,8 +46,8 @@ const TABS = [
 export function SettingsDialog(props: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [draft, setDraft] = createStore<ServerSettings>({} as ServerSettings);
   const [tab, setTab] = createSignal("library");
-  const [error, setError] = createSignal("");
-  const [saving, setSaving] = createSignal(false);
+  const [status, setStatus] = createSignal<"saved" | "saving" | { error: string } | null>(null);
+  let timer: ReturnType<typeof setTimeout>;
   const [testResult, setTestResult] = createSignal<{ ok: boolean; text: string } | null>(null);
 
   // start from the saved settings every time the dialog opens
@@ -53,24 +55,46 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
     const s = settings();
     if (props.open && s) {
       setDraft({ ...structuredClone(unwrap(s)), password: "", public_url: s.public_url || location.origin });
-      setError("");
+      setStatus(null);
       setTestResult(null);
     }
   });
 
-  const save = async () => {
-    setSaving(true);
-    setError("");
+  const save = async (body: Partial<ServerSettings>) => {
+    setStatus("saving");
     try {
-      setSettings(await api.saveSettings(unwrap(draft)));
+      setSettings(await api.saveSettings(body));
       applyDefaultFilters();
-      toast("Settings saved", "ok");
-      props.onOpenChange(false);
+      setStatus("saved");
+      return true;
     } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setSaving(false);
+      setStatus({ error: (e as Error).message });
+      return false;
     }
+  };
+
+  /** Apply a change to the draft and save everything but the login shortly after. */
+  const change = (apply: () => void) => {
+    apply();
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      const { username, password, ...rest } = unwrap(draft);
+      save(rest);
+    }, 600);
+  };
+
+  const saveLogin = async () => {
+    const { username, password } = draft;
+    if (!(await save({ username, password }))) return;
+    // the new login applies at once, so sign this browser in with it before the next request
+    if (username && password) await api.login(username, password).catch(() => {});
+    setDraft("password", "");
+    toast(username ? `Login set for ${username}` : "Login turned off", "ok");
+  };
+
+  const signOut = async () => {
+    await api.logout().catch(() => {});
+    location.reload();
   };
 
   const testWebhook = async () => {
@@ -98,11 +122,12 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
             )}
           </For>
         </Tabs.List>
-        <div class="min-h-0 flex-1 overflow-y-auto px-5 pt-1 pb-5 sm:max-h-[min(560px,calc(100vh-10rem))]">
+        {/* fixed height, so switching tabs never resizes the dialog */}
+        <div class="h-[min(560px,calc(100dvh-12rem))] min-w-0 flex-1 overflow-y-auto px-5 pt-1 pb-5">
           <Show when={draft.notify}>
             <Tabs.Content value="library" class="space-y-4">
               <Section title="When a download finishes">
-                <Select options={POLICIES} value={draft.link_policy} onChange={(v) => setDraft("link_policy", v as LinkPolicy)} />
+                <Select options={POLICIES} value={draft.link_policy} onChange={(v) => change(() => setDraft("link_policy", v as LinkPolicy))} />
               </Section>
               <Section title="Stalled downloads">
                 <Field
@@ -111,7 +136,7 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
                   min="0.5"
                   step="0.5"
                   value={draft.stalled_hours}
-                  onInput={(e) => setDraft("stalled_hours", Number(e.currentTarget.value))}
+                  onInput={(e) => change(() => setDraft("stalled_hours", Number(e.currentTarget.value)))}
                 />
               </Section>
             </Tabs.Content>
@@ -121,7 +146,7 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
                   label="Webhook URL"
                   placeholder="https://discord.com/api/webhooks/…"
                   value={draft.discord_webhook}
-                  onInput={(e) => setDraft("discord_webhook", e.currentTarget.value)}
+                  onInput={(e) => change(() => setDraft("discord_webhook", e.currentTarget.value))}
                 />
                 <div class="mt-2 flex items-center gap-3 text-xs">
                   <Button size="sm" onClick={testWebhook}>
@@ -136,7 +161,7 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
               <Section title="Tell me when">
                 <For each={EVENTS}>
                   {(e) => (
-                    <Switch checked={draft.notify[e.key]} onChange={(v) => setDraft("notify", e.key, v)}>
+                    <Switch checked={draft.notify[e.key]} onChange={(v) => change(() => setDraft("notify", e.key, v))}>
                       {e.label}
                     </Switch>
                   )}
@@ -146,7 +171,7 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
                 label="Link to this site in notifications"
                 placeholder="http://myserver:8014"
                 value={draft.public_url}
-                onInput={(e) => setDraft("public_url", e.currentTarget.value)}
+                onInput={(e) => change(() => setDraft("public_url", e.currentTarget.value))}
               />
             </Tabs.Content>
             <Tabs.Content value="search" class="space-y-4">
@@ -156,15 +181,20 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
                     label="Resolution"
                     options={RESOLUTIONS}
                     value={draft.filters.resolution}
-                    onChange={(v) => setDraft("filters", "resolution", v)}
+                    onChange={(v) => change(() => setDraft("filters", "resolution", v))}
                   />
                   <Select
                     label="Audio language"
                     options={LANGUAGES}
                     value={draft.filters.language}
-                    onChange={(v) => setDraft("filters", "language", v)}
+                    onChange={(v) => change(() => setDraft("filters", "language", v))}
                   />
                 </div>
+              </Section>
+              <Section title="Search log" hint="Kept in this browser.">
+                <Switch checked={appearance.searchLog} onChange={(v) => setAppearance("searchLog", v)} hint="Shows under the filters what each indexer answered, the guessed title and typo fixes.">
+                  Show what a search is doing
+                </Switch>
               </Section>
             </Tabs.Content>
             <Tabs.Content value="login" class="space-y-4">
@@ -184,6 +214,14 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
                     value={draft.password}
                     onInput={(e) => setDraft("password", e.currentTarget.value)}
                   />
+                  <div class="flex gap-2">
+                    <Button variant="primary" onClick={saveLogin}>
+                      Save login
+                    </Button>
+                    <Show when={settings()?.auth}>
+                      <Button onClick={signOut}>Sign out</Button>
+                    </Show>
+                  </div>
                 </div>
               </Section>
             </Tabs.Content>
@@ -193,19 +231,30 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
           </Tabs.Content>
         </div>
       </Tabs>
-      <div class="flex items-center justify-end gap-3 border-t border-line px-5 py-3">
-        <Show when={error()}>
-          <p class="mr-auto text-xs text-danger">{error()}</p>
-        </Show>
-        <Show when={tab() === "appearance"}>
-          <p class="mr-auto text-xs text-muted">Appearance applies right away and is kept in this browser.</p>
-        </Show>
-        <Button onClick={() => props.onOpenChange(false)}>Cancel</Button>
-        <Button variant="primary" disabled={saving() || !draft.notify} onClick={save}>
-          Save
-        </Button>
+      <div class="flex items-center gap-3 border-t border-line px-5 py-3 text-xs">
+        <SaveStatus status={status()} tab={tab()} />
+        <span class="flex-1" />
+        <Button onClick={() => props.onOpenChange(false)}>Done</Button>
       </div>
     </Modal>
+  );
+}
+
+function SaveStatus(props: { status: "saved" | "saving" | { error: string } | null; tab: string }) {
+  return (
+    <Show
+      when={props.tab !== "appearance"}
+      fallback={<span class="text-muted">Appearance applies right away and is kept in this browser.</span>}
+    >
+      <Show when={props.status}>
+        {(st) => {
+          const s = st();
+          if (s === "saving") return <span class="inline-flex items-center gap-1.5 text-muted"><span class="spinner size-3!" /> Saving…</span>;
+          if (s === "saved") return <span class="inline-flex items-center gap-1 text-ok"><Icon name="check" class="size-3.5 [animation:check-pop_.4s_ease-out]" /> Saved</span>;
+          return <span class="text-danger">{s.error}</span>;
+        }}
+      </Show>
+    </Show>
   );
 }
 

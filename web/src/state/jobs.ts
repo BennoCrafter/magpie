@@ -27,8 +27,3 @@ export async function loadJobs() {
 
 export const activeCount = () => jobs.filter((j) => j.status === "downloading").length;
 export const reviewCount = () => jobs.filter((j) => j.status === "review").length;
-/** Average progress of running downloads, 0–1, for the header ring. */
-export const overallProgress = () => {
-  const running = jobs.filter((j) => j.status === "downloading");
-  return running.length ? running.reduce((sum, j) => sum + j.progress, 0) / running.length : 0;
-};

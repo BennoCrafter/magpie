@@ -21,6 +21,7 @@ export type Appearance = {
   motion: Motion;
   magpie: boolean; // the idle magpie on the start screen
   celebrate: boolean; // confetti when something lands in Jellyfin
+  searchLog: boolean; // a live log under the search of what each step fetched
   layout: Layout;
 };
 
@@ -32,19 +33,20 @@ export const DEFAULT_PALETTE: Record<Tone, Palette> = {
 export const DEFAULTS: Appearance = {
   mode: "system",
   colors: { light: {}, dark: {} },
-  background: "radial",
+  background: "solid",
   angle: 160,
   drift: false,
   noise: 0,
-  glass: false,
+  glass: true,
   font: "system",
   motion: "system",
   magpie: true,
   celebrate: true,
+  searchLog: false,
   layout: "drawer",
 };
 
-const KEY = "magpie.appearance";
+const KEY = "magpie.appearance.v2"; // v2 keeps only what differs from DEFAULTS
 
 function load(): Appearance {
   try {
@@ -88,6 +90,8 @@ export function applyAppearance() {
     // text follows the background actually chosen, so a custom colour can't make the page unreadable
     root.dataset.tone = luminance(p.bg) < 0.3 ? "dark" : "light";
     root.style.setProperty("--bg", p.bg);
+    // Safari tints its toolbar from this; with a gradient background it would otherwise guess a light grey
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", p.bg);
     root.style.setProperty("--primary", p.primary);
     root.style.setProperty("--secondary", p.secondary);
     root.style.setProperty("--on-primary", luminance(p.primary) > 0.45 ? "#111113" : "#ffffff");
@@ -99,7 +103,10 @@ export function applyAppearance() {
     root.toggleAttribute("data-drift", appearance.drift);
     root.toggleAttribute("data-glass", appearance.glass);
     try {
-      localStorage.setItem(KEY, JSON.stringify(appearance));
+      const changed = Object.entries(appearance).filter(
+        ([k, v]) => JSON.stringify(v) !== JSON.stringify(DEFAULTS[k as keyof Appearance]),
+      );
+      localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(changed)));
     } catch {
       // private mode or blocked storage: the look just isn't remembered
     }

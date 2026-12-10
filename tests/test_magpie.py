@@ -137,6 +137,11 @@ assert (
     and j["match"]["id"] == 259909
     and len(j["files"]) == 6
 ), j
+files[0]["progress"] = 0.4
+jobs.sync()
+assert {r["name"]: r["progress"] for r in store.job(jid)["files"]}[
+    files[0]["name"]
+] == 0.4  # per-file progress
 
 torrent.update(state="uploading", progress=1)
 jobs.sync()
@@ -257,5 +262,23 @@ assert call("/api/search?q=")[0] == 400
 assert call(f"/api/jobs/{jid}/confirm", {}) == (200, {})
 assert call(f"/api/jobs/{jid}/explode", {})[0] == 404
 assert call("/api/settings", {"link_policy": "sometimes"})[0] == 400
+
+# login: the API wants the session cookie, without a browser prompt; the page itself stays public
+store.save_settings({"username": "me", "password": "pw"})
+try:
+    urllib.request.urlopen(base + "/api/jobs")
+    raise AssertionError("expected 401")
+except urllib.error.HTTPError as e:
+    assert e.code == 401 and "WWW-Authenticate" not in e.headers, e.headers
+assert call("/api/login", {"username": "me", "password": "nope"})[0] == 401
+login = urllib.request.Request(base + "/api/login", json.dumps({"username": "me", "password": "pw"}).encode())
+with urllib.request.urlopen(login) as r:
+    session = r.headers["Set-Cookie"].split(";")[0]
+assert session.startswith("magpie_session=") and "HttpOnly" in r.headers["Set-Cookie"]
+with urllib.request.urlopen(urllib.request.Request(base + "/api/jobs", headers={"Cookie": session})) as r:
+    assert r.status == 200
+store.save_settings({"username": "me", "password": "new"})  # a new password signs everyone out
+assert not store.check_session(session.split("=", 1)[1])
+store.save_settings({"username": ""})
 httpd.shutdown()
 print("magpie ok")

@@ -1,4 +1,5 @@
-import { Dialog } from "@kobalte/core/dialog";
+// namespace import: Kobalte's Dialog and AlertDialog share one root object, so Dialog.Content can turn into an alert dialog
+import * as Dialog from "@kobalte/core/dialog";
 import type { JSX } from "solid-js";
 import { Icon } from "./Icon";
 
@@ -14,7 +15,7 @@ export function Modal(props: {
 }) {
   const sheet = () => props.side === "right";
   return (
-    <Dialog open={props.open} onOpenChange={props.onOpenChange} modal={props.modal ?? true}>
+    <Dialog.Root open={props.open} onOpenChange={props.onOpenChange} modal={props.modal ?? true}>
       <Dialog.Portal>
         <Dialog.Overlay class="anim-fade fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" />
         <div class={`fixed inset-0 z-40 flex ${sheet() ? "justify-end" : "items-center justify-center p-4"}`}>
@@ -35,6 +36,6 @@ export function Modal(props: {
           </Dialog.Content>
         </div>
       </Dialog.Portal>
-    </Dialog>
+    </Dialog.Root>
   );
 }

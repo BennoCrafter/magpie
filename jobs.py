@@ -252,6 +252,13 @@ def step(j: dict, t: dict) -> None:
         rows = naming.plan(j["match"], files, LIBRARY)
         store.update_job(job_id, files=rows, confidence=naming.overall(rows))
         j = store.job(job_id)
+    if j["status"] == "downloading" and j["files"]:
+        # each file's own progress, for the UI and for linking finished episodes early
+        live = {f["name"]: f.get("progress", 0) for f in qbit.files(t["hash"])}
+        rows = [{**r, "progress": live.get(r["name"], r.get("progress", 0))} for r in j["files"]]
+        if rows != j["files"]:
+            store.update_job(job_id, files=rows)
+            j = store.job(job_id)
     if t["state"] in ("error", "missingFiles"):
         store.update_job(job_id, status="error", error=f"qBittorrent reports {t['state']}")
         _notify(store.job(job_id), "failed", f"❌ Download failed: {j['title']}")
@@ -271,7 +278,7 @@ def step(j: dict, t: dict) -> None:
             for r in j["files"]
             if r["dest"] and not r["skip"] and r["dest"] not in (j["linked"] or [])
         }
-        ready = pending & {f["name"] for f in qbit.files(t["hash"]) if f.get("progress", 0) >= 1}
+        ready = pending & {r["name"] for r in j["files"] if r.get("progress", 0) >= 1}
         if ready:
             link(job_id, t, only=ready)
             j = store.job(job_id)

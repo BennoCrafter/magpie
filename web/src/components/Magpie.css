@@ -1,47 +1,70 @@
+/* origins are in the SVG's own units (viewBox 0 0 130 120) */
 .magpie svg * {
-  transform-box: fill-box;
+  transform-box: view-box;
 }
 
-/* a magpie stays black and white; in dark mode a light rim keeps it off the background */
-.magpie .ink {
-  fill: #1d1d1b;
+.magpie-paper {
+  filter: drop-shadow(0 6px 14px rgb(0 0 0 / 0.12));
 }
 
-:root[data-tone="dark"] .magpie .ink {
-  stroke: color-mix(in oklab, var(--fg) 45%, transparent);
-  stroke-width: 1.5;
-  paint-order: stroke;
-}
-
-.magpie-shadow {
-  fill: var(--fg);
-  opacity: 0.08;
-  transform-origin: center;
-  animation: magpie-shadow 9s ease-in-out infinite;
-}
-
-.magpie-body {
-  transform-origin: 50% 100%;
+.magpie-bird {
+  transform-origin: 65px 101px;
   animation: magpie-hop 9s ease-in-out infinite;
 }
 
+.magpie-tail {
+  transform-origin: 45px 80px;
+  animation: magpie-flick 5s ease-in-out infinite;
+}
+
 .magpie-head {
-  transform-origin: 30% 80%;
+  transform-origin: 76px 50px;
   animation: magpie-tilt 7s ease-in-out infinite;
 }
 
 .magpie-eye {
-  transform-origin: center;
+  transform-origin: 86px 36px;
   animation: magpie-blink 4.3s infinite;
 }
 
-.magpie-sparkle {
-  transform-origin: center;
-  animation: magpie-twinkle 2.6s ease-in-out infinite;
+.magpie-glint {
+  transform-origin: 109px 47px;
+  animation: magpie-glint 2.4s ease-in-out infinite;
 }
 
-.magpie.hop-now .magpie-body {
+.magpie-fluff {
+  transform-origin: 66px 89px;
+  animation: magpie-fluff 11s ease-in-out infinite;
+}
+
+.magpie-pupil {
+  transition: translate 0.15s ease-out;
+}
+
+/* reactions to a click (REACTIONS in Magpie.tsx) */
+.magpie.react-jump .magpie-bird {
   animation: magpie-jump 0.6s ease-out;
+}
+
+.magpie.react-flip .magpie-bird {
+  animation: magpie-flip 0.9s cubic-bezier(0.3, 0, 0.3, 1);
+}
+
+.magpie.react-drop .magpie-ring {
+  transform-origin: 109px 47px;
+  animation: magpie-drop 1.4s cubic-bezier(0.5, 0, 0.5, 1);
+}
+
+.magpie.react-drop .magpie-head {
+  animation: magpie-grab 1.4s ease-in-out;
+}
+
+.magpie.react-puff .magpie-fluff {
+  animation: magpie-puff 0.9s ease-in-out;
+}
+
+.magpie.react-shake .magpie-bird {
+  animation: magpie-shake 0.6s ease-in-out;
 }
 
 @keyframes magpie-blink {
@@ -55,95 +78,168 @@
   }
 }
 
-/* look around, then peck towards the sparkle */
+/* look at the ring, peck it twice, then look up at you */
 @keyframes magpie-tilt {
   0%,
-  18%,
+  16%,
   100% {
     rotate: 0deg;
   }
-  24%,
+  22%,
+  34% {
+    rotate: 9deg;
+  }
+  37% {
+    rotate: 18deg;
+  }
   40% {
-    rotate: -9deg;
+    rotate: 9deg;
   }
-  46%,
-  60% {
-    rotate: 7deg;
+  43% {
+    rotate: 18deg;
   }
+  47% {
+    rotate: 9deg;
+  }
+  55%,
   70% {
-    rotate: 24deg;
+    rotate: -7deg;
   }
-  73% {
-    rotate: 10deg;
-  }
-  76% {
-    rotate: 24deg;
-  }
-  82% {
+  78% {
     rotate: 0deg;
   }
 }
 
-/* two quick hops every cycle */
+/* now and then it fluffs its feathers */
+@keyframes magpie-fluff {
+  0%,
+  40%,
+  48%,
+  100% {
+    scale: 1;
+  }
+  43% {
+    scale: 1.07 1.04;
+  }
+  45% {
+    scale: 0.98 1;
+  }
+}
+
+@keyframes magpie-flip {
+  50% {
+    translate: 0 -26px;
+  }
+  to {
+    rotate: -360deg;
+  }
+}
+
+/* the ring falls onto the twig and the bird snatches it back */
+@keyframes magpie-drop {
+  30% {
+    translate: -4px 52px;
+  }
+  38% {
+    translate: -4px 46px;
+  }
+  45%,
+  60% {
+    translate: -4px 52px;
+  }
+  85%,
+  100% {
+    translate: 0 0;
+  }
+}
+
+@keyframes magpie-grab {
+  50% {
+    rotate: 0deg;
+  }
+  62%,
+  72% {
+    rotate: 38deg;
+  }
+  90% {
+    rotate: 0deg;
+  }
+}
+
+@keyframes magpie-puff {
+  40% {
+    scale: 1.22 1.15;
+  }
+  60% {
+    scale: 1.18 1.12;
+  }
+}
+
+@keyframes magpie-shake {
+  20%,
+  60% {
+    rotate: -6deg;
+  }
+  40%,
+  80% {
+    rotate: 6deg;
+  }
+}
+
+/* magpies flick their long tail up when they stop */
+@keyframes magpie-flick {
+  0%,
+  60%,
+  100% {
+    rotate: 0deg;
+  }
+  64% {
+    rotate: 9deg;
+  }
+  70% {
+    rotate: -2deg;
+  }
+  74% {
+    rotate: 0deg;
+  }
+}
+
 @keyframes magpie-hop {
   0%,
   84%,
   100% {
     translate: 0 0;
-    scale: 1 1;
   }
-  86% {
-    translate: 0 0;
-    scale: 1.04 0.94;
+  88% {
+    translate: 0 -9px;
   }
-  89% {
-    translate: 0 -10px;
-    scale: 0.97 1.04;
-  }
-  92% {
-    translate: 0 0;
-    scale: 1.03 0.96;
-  }
-  95% {
-    translate: 0 -6px;
-  }
-  98% {
+  91% {
     translate: 0 0;
   }
-}
-
-@keyframes magpie-shadow {
-  0%,
-  84%,
-  100% {
-    scale: 1;
+  94% {
+    translate: 0 -5px;
   }
-  89% {
-    scale: 0.75;
-  }
-  95% {
-    scale: 0.85;
+  97% {
+    translate: 0 0;
   }
 }
 
 @keyframes magpie-jump {
   40% {
-    translate: 0 -22px;
-    rotate: -6deg;
+    translate: 0 -20px;
+    rotate: -5deg;
   }
 }
 
-@keyframes magpie-twinkle {
+@keyframes magpie-glint {
   0%,
   100% {
-    scale: 1;
-    rotate: 0deg;
     opacity: 1;
+    scale: 1;
   }
   50% {
-    scale: 0.7;
-    rotate: 45deg;
-    opacity: 0.6;
+    opacity: 0.3;
+    scale: 0.8;
   }
 }
 

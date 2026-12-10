@@ -1,62 +1,68 @@
-// The start screen before the first search: the magpie idles, a line changes every few seconds, and a click on
-// the bird makes it hop and say something.
-import { createSignal, onCleanup, Show } from "solid-js";
+// The start screen before the first search: the magpie idles and reacts when clicked.
+import { createSignal, For, onCleanup, Show } from "solid-js";
 import { appearance } from "../lib/appearance";
-import { Magpie } from "./Magpie";
+import { Magpie, REACTIONS, type Reaction } from "./Magpie";
 
-const LINES = [
-  "Magpies collect shiny things. So do you.",
-  "Try “dexter s02” or “dune 2021 2160p”.",
-  "Typos are fine. “inceptoin” still finds Inception.",
-  "Add s06e03 to a search to get one episode.",
-  "Downloads land in Jellyfin under their proper name.",
-  "Not sure about a match? It waits for you in Downloads.",
-  "Magpies recognise themselves in a mirror. Few birds can.",
-];
+/** What the start screen says and offers; change freely. */
+const START = {
+  title: "What are we looking for?",
+  lines: ["Magpies collect shiny things. So do you."], // rotates every 6 s when there is more than one
+  examples: ["severance s02", "dune part two", "the bear s03e01"], // one-click searches; [] hides them
+  caws: ["Shiny!", "Kraa!", "Ooh, 4K?", "Mine!", "*pecks*", "Search something!"],
+};
 
-const CAWS = ["Shiny!", "Kraa!", "Ooh, 4K?", "Mine!", "*pecks*", "Search something!"];
+const pick = <T,>(list: readonly T[]) => list[Math.floor(Math.random() * list.length)];
 
 export function EmptyState(props: { onPick: (query: string) => void }) {
   const [line, setLine] = createSignal(0);
   const [caw, setCaw] = createSignal<string | null>(null);
-  const [hopping, setHopping] = createSignal(false);
-  const timer = setInterval(() => setLine((i) => (i + 1) % LINES.length), 6000);
+  const [reaction, setReaction] = createSignal<Reaction | null>(null);
+  let reset: ReturnType<typeof setTimeout>;
+  const timer = setInterval(() => setLine((i) => (i + 1) % START.lines.length), 6000);
   onCleanup(() => clearInterval(timer));
 
   const poke = () => {
-    setHopping(false);
-    requestAnimationFrame(() => setHopping(true));
-    setCaw(CAWS[Math.floor(Math.random() * CAWS.length)]);
-    setTimeout(() => setCaw(null), 1600);
+    clearTimeout(reset);
+    setReaction(null);
+    requestAnimationFrame(() => setReaction(pick(REACTIONS)));
+    setCaw(pick(START.caws));
+    reset = setTimeout(() => {
+      setReaction(null);
+      setCaw(null);
+    }, 1600);
   };
 
   return (
-    <div class="flex flex-col items-center px-4 pt-[8vh] pb-16 text-center">
+    <div class="flex flex-1 flex-col items-center justify-center px-4 pb-[6vh] text-center">
       <Show when={appearance.magpie}>
         <div class="relative">
-          <Magpie class="size-44" hopping={hopping()} onClick={poke} />
+          <Magpie class="size-44" reaction={reaction()} onClick={poke} />
           <Show when={caw()}>
-            <div class="anim-row absolute -top-2 left-[70%] rounded-xl rounded-bl-sm border border-line bg-panel px-3 py-1 text-sm font-semibold whitespace-nowrap shadow-card">
+            <div class="animate-row absolute -top-2 left-[70%] rounded-xl rounded-bl-sm border border-line bg-panel px-3 py-1 text-sm font-semibold whitespace-nowrap shadow-card">
               {caw()}
             </div>
           </Show>
         </div>
       </Show>
-      <p class="mt-6 text-lg font-semibold tracking-tight">What are we looking for?</p>
-      <Show keyed when={LINES[line()]}>
+      <p class="mt-6 text-lg font-semibold tracking-tight">{START.title}</p>
+      <Show keyed when={START.lines[line()]}>
         {(text) => <p class="animate-row mt-1 text-sm text-muted">{text}</p>}
       </Show>
-      <div class="mt-6 flex flex-wrap justify-center gap-2">
-        {["severance s02", "dune part two", "the bear s03e01"].map((q) => (
-          <button
-            type="button"
-            class="cursor-pointer rounded-full border border-line bg-panel px-3 py-1 text-xs text-muted transition-colors hover:border-primary hover:text-primary"
-            onClick={() => props.onPick(q)}
-          >
-            {q}
-          </button>
-        ))}
-      </div>
+      <Show when={START.examples.length}>
+        <div class="mt-6 flex flex-wrap justify-center gap-2">
+          <For each={START.examples}>
+            {(q) => (
+              <button
+                type="button"
+                class="cursor-pointer rounded-full border border-line bg-panel/60 px-3 py-1 text-xs text-muted backdrop-blur transition-all hover:-translate-y-0.5 hover:border-fg/30 hover:text-fg"
+                onClick={() => props.onPick(q)}
+              >
+                {q}
+              </button>
+            )}
+          </For>
+        </div>
+      </Show>
     </div>
   );
 }
