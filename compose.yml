@@ -1,0 +1,18 @@
+services:
+  grabbr:
+    build: .
+    container_name: grabbr
+    restart: unless-stopped
+    env_file: .env                 # TMDB_KEY, PROWLARR_KEY, QBIT_USER, QBIT_PASS, JELLYFIN_KEY (see .env.example)
+    environment:
+      - TZ=${TZ}
+      - PROWLARR_URL=http://host.docker.internal:9696
+      - QBIT_URL=http://host.docker.internal:8090
+      - JELLYFIN_URL=http://host.docker.internal:8096
+      - OLLAMA_URL=http://host.docker.internal:11434
+    ports:
+      - "8014:8000"
+    volumes:
+      - ${DATA}:/app/data          # jobs.db, settings.json
+      # downloads and library in one mount, so finished files can be hardlinked into Jellyfin
+      - ${DATA}/../media:/media
