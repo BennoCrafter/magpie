@@ -9,7 +9,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 const SHOTS = process.env.SHOTS; // folder for the .webp screenshots, or unset to only test
 const DEV_DIR = process.env.MAGPIE_E2E_DIR!;
-const VERSION = execFileSync("git", ["describe", "--tags", "--abbrev=0"]).toString().trim().replace(/^v/, "");
+const VERSION = execFileSync("git", ["describe", "--tags", "--abbrev=0"]).toString().trim(); // as the release image reports it
 const WIDE = { width: 1440, height: 900 };
 const NARROW = { width: 1120, height: 700 };
 
@@ -123,7 +123,7 @@ test("the hero and the downloads list, with one download running", async ({ page
   await search(page, "tears of steel", "Tears of Steel (2012) [1080p] [WEBRip]");
   await download(page, "Tears of Steel (2012) [1080p] [WEBRip]");
   const tears = card(page, "Tears of Steel (2012)");
-  await expect(tears).toContainText(/[1-9]\d?% ·/, { timeout: 30_000 }); // past "finding peers"
+  await expect(tears).toContainText(/[2-9]\d% ·/, { timeout: 30_000 }); // well under way
   await shot(page, "shot");
 
   const tabs = await page.context().newPage();

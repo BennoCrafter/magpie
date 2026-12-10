@@ -16,7 +16,8 @@ export default defineConfig({
   timeout: 300_000,
   expect: { timeout: 15_000 },
   reporter: "list",
-  use: { baseURL: `http://localhost:${UI_PORT}`, colorScheme: "light", deviceScaleFactor: 2 },
+  // reduced motion: no confetti in the screenshots
+  use: { baseURL: `http://localhost:${UI_PORT}`, colorScheme: "light", deviceScaleFactor: 2, reducedMotion: "reduce" },
   webServer: {
     command: "../dev/dev.sh",
     url: `http://localhost:${UI_PORT}`,
