@@ -1,0 +1,244 @@
+// One download job: what it was matched to and how sure magpie is, progress, and what you can do with it.
+import { DropdownMenu } from "@kobalte/core/dropdown-menu";
+import { createEffect, createSignal, type JSX, Show } from "solid-js";
+import { api, type Job, type JobAction } from "../lib/api";
+import { size } from "../lib/format";
+import { highlighted, loadJobs } from "../state/jobs";
+import { FilesTable } from "./FilesTable";
+import { TitlePicker } from "./TitlePicker";
+import { Button } from "./ui/Button";
+import { confirm } from "./ui/confirm";
+import { Icon, type IconName } from "./ui/Icon";
+
+const STATUS: Record<Job["status"], { label: string; color: string }> = {
+  downloading: { label: "Downloading", color: "text-muted" },
+  review: { label: "Needs review", color: "text-warn" },
+  linked: { label: "In Jellyfin", color: "text-ok" },
+  error: { label: "Failed", color: "text-danger" },
+  cancelled: { label: "Cancelled", color: "text-muted" },
+};
+
+const CONFIDENCE_COLOR = { high: "var(--ok)", medium: "var(--warn)", low: "var(--danger)" };
+
+function matchTitle(j: Job) {
+  const m = j.match;
+  if (!m) return "Identifying…";
+  if (!m.id) return "No match";
+  const year = m.year ? ` (${m.year})` : "";
+  const season = m.kind === "tv" && m.season != null ? ` · Season ${m.season}` : "";
+  return `${m.title}${year}${season}`;
+}
+
+function progressInfo(j: Job) {
+  const parts = [`${Math.round(j.progress * 100)}%`];
+  if (j.speed) parts.push(`${size(j.speed)}/s`);
+  if (j.eta && j.eta < 8640000) parts.push(`${Math.round(j.eta / 60)} min left`);
+  if (j.stalled_since) parts.push("stalled");
+  else if (j.state === "metaDL") parts.push("finding peers");
+  if (j.linked?.length) parts.push(`${j.linked.length} in Jellyfin`);
+  return parts.join(" · ");
+}
+
+export function JobCard(props: { job: Job }) {
+  const j = () => props.job;
+  const [error, setError] = createSignal("");
+  const [picking, setPicking] = createSignal(false);
+  const [filesOpen, setFilesOpen] = createSignal<boolean | null>(null); // null: open only when a file needs a fix
+  let card!: HTMLElement;
+
+  createEffect(() => {
+    if (highlighted() === j().id) card.scrollIntoView({ block: "center", behavior: "smooth" });
+  });
+
+  const is = (...statuses: Job["status"][]) => statuses.includes(j().status);
+  const canApprove = () => !!j().match?.id && !j().confirmed && is("downloading", "review");
+  const pct = () => Math.round((is("downloading") ? j().progress : is("cancelled") ? 0 : 1) * 100);
+  const confidence = () => j().confidence || j().match?.confidence || "low";
+  const showReasons = () => !j().confirmed && is("downloading", "review") && !!j().match?.reasons?.length;
+
+  const run = async (action: () => Promise<unknown>) => {
+    setError("");
+    try {
+      await action();
+      loadJobs();
+    } catch (e) {
+      setError((e as Error).message);
+    }
+  };
+
+  const act = async (action: JobAction) => {
+    const name = j().match?.title || j().title;
+    if (action === "cancel") {
+      const ok = await confirm({
+        title: "Stop and delete this download?",
+        body: `qBittorrent stops “${name}” and deletes what it downloaded. Files already in Jellyfin stay.`,
+        action: "Stop & delete",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    if (action === "unlink") {
+      const count = j().linked?.length ?? 0;
+      const ok = await confirm({
+        title: "Remove from Jellyfin?",
+        body: `Deletes the ${count} file${count === 1 ? "" : "s"} this download put into your Jellyfin library. The download itself is not touched.`,
+        action: "Remove from Jellyfin",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    run(() => api.jobAction(j().id, action));
+  };
+
+  return (
+    <article
+      ref={card}
+      id={`job-${j().id}`}
+      class="animate-row surface rounded-2xl border border-line p-4 shadow-card transition-shadow"
+      classList={{ "ring-2 ring-primary": highlighted() === j().id }}
+    >
+      <div class="flex items-start gap-3">
+        <Gauge score={j().match?.score} label={confidence()} confirmed={!!j().confirmed} />
+        <div class="min-w-0 flex-1">
+          <h3 class="text-[15px] leading-snug font-semibold">{matchTitle(j())}</h3>
+          <p class="mt-0.5 truncate text-xs text-muted" title={j().title}>
+            {j().title}
+          </p>
+        </div>
+        <ActionsMenu job={j()} onPick={() => setPicking(true)} onFiles={() => setFilesOpen(true)} onAct={act} />
+      </div>
+
+      <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-hover">
+        <div
+          class="h-full rounded-full transition-[width] duration-500"
+          classList={{
+            "bg-primary progress-stripes fx": is("downloading"),
+            "bg-ok": is("linked", "review"),
+            "bg-muted": is("error", "cancelled"),
+          }}
+          style={{ width: `${pct()}%` }}
+        />
+      </div>
+      <div class="mt-1.5 flex items-center justify-between gap-2 text-xs tabular-nums">
+        <span class={is("downloading") ? "text-muted" : `font-semibold ${STATUS[j().status].color}`}>
+          {is("downloading") ? progressInfo(j()) : STATUS[j().status].label}
+        </span>
+        <Show when={canApprove()}>
+          <Button variant="primary" size="sm" onClick={() => run(() => api.jobAction(j().id, "confirm"))}>
+            <Icon name="check" class="size-3.5" />
+            Approve match
+          </Button>
+        </Show>
+      </div>
+
+      <Show when={showReasons()}>
+        <ul class="mt-2.5 space-y-1 rounded-lg bg-secondary-soft px-3 py-2 text-xs">
+          {j().match?.reasons.map((r) => (
+            <li class="flex gap-1.5">
+              <Icon name="alert" class="mt-px size-3.5 shrink-0 text-warn" />
+              {r}
+            </li>
+          ))}
+        </ul>
+      </Show>
+      <Show when={j().error || error()}>
+        <p class="mt-2 text-xs [overflow-wrap:anywhere] text-danger">{error() || j().error}</p>
+      </Show>
+      <Show when={j().files}>
+        <FilesTable job={j()} open={filesOpen()} onOpenChange={setFilesOpen} onSave={(files) => run(() => api.fixFiles(j().id, files))} />
+      </Show>
+      <TitlePicker
+        open={picking()}
+        onOpenChange={setPicking}
+        initial={j().match?.title || ""}
+        onPick={(kind, id) => run(() => api.pickTitle(j().id, kind, id)).then(() => setPicking(false))}
+      />
+    </article>
+  );
+}
+
+/** Match confidence as a ring with the percentage, coloured by the label the linking policy uses. */
+function Gauge(props: { score?: number; label: "low" | "medium" | "high"; confirmed: boolean }) {
+  const value = () => props.score ?? { high: 90, medium: 70, low: 30 }[props.label];
+  const title = () =>
+    props.confirmed ? "You approved this match" : `${props.score != null ? `${props.score}% sure` : props.label} about this match`;
+  return (
+    <div class="relative grid size-11 shrink-0 place-items-center" title={title()}>
+      <svg viewBox="0 0 36 36" class="absolute inset-0 -rotate-90">
+        <circle cx="18" cy="18" r="15.5" fill="none" stroke="var(--line)" stroke-width="3" />
+        <circle
+          cx="18"
+          cy="18"
+          r="15.5"
+          fill="none"
+          stroke={props.confirmed ? "var(--ok)" : CONFIDENCE_COLOR[props.label]}
+          stroke-width="3"
+          stroke-linecap="round"
+          stroke-dasharray={`${(value() / 100) * 97.4} 97.4`}
+          class="transition-[stroke-dasharray] duration-500"
+        />
+      </svg>
+      <Show when={!props.confirmed} fallback={<Icon name="check" class="size-4 text-ok" />}>
+        <span class="text-[11px] font-bold tabular-nums">{props.score != null ? `${props.score}%` : props.label}</span>
+      </Show>
+    </div>
+  );
+}
+
+function ActionsMenu(props: { job: Job; onPick: () => void; onFiles: () => void; onAct: (a: JobAction) => void }) {
+  const j = () => props.job;
+  const is = (...statuses: Job["status"][]) => statuses.includes(j().status);
+  return (
+    <DropdownMenu gutter={4} placement="bottom-end">
+      <DropdownMenu.Trigger class="cursor-pointer rounded-lg p-1.5 text-muted hover:bg-hover hover:text-fg" aria-label="More actions">
+        <Icon name="more" />
+      </DropdownMenu.Trigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.Content class="anim-pop z-50 min-w-[220px] rounded-xl border border-line bg-panel p-1 shadow-card outline-none">
+          <Show when={is("downloading", "review", "linked") && j().match}>
+            <MenuItem icon="pencil" onSelect={props.onPick} hint="Pick the right movie or show">
+              Change title…
+            </MenuItem>
+          </Show>
+          <Show when={j().match?.kind === "tv" && j().files?.length}>
+            <MenuItem icon="files" onSelect={props.onFiles} hint="Fix season and episode per file">
+              Edit episode numbers
+            </MenuItem>
+          </Show>
+          <DropdownMenu.Separator class="my-1 border-line" />
+          <Show when={is("downloading", "review")}>
+            <MenuItem icon="stop" danger onSelect={() => props.onAct("cancel")} hint="Deletes the download, keeps library files">
+              Stop & delete download
+            </MenuItem>
+          </Show>
+          <Show when={j().linked?.length}>
+            <MenuItem icon="library" danger onSelect={() => props.onAct("unlink")} hint="Deletes library files, keeps the download">
+              Remove from Jellyfin
+            </MenuItem>
+          </Show>
+          <Show when={is("linked", "cancelled", "error")}>
+            <MenuItem icon="eraser" onSelect={() => props.onAct("remove")} hint="Forget this job; touches no files">
+              Clear from list
+            </MenuItem>
+          </Show>
+        </DropdownMenu.Content>
+      </DropdownMenu.Portal>
+    </DropdownMenu>
+  );
+}
+
+function MenuItem(props: { icon: IconName; onSelect: () => void; hint: string; danger?: boolean; children: JSX.Element }) {
+  return (
+    <DropdownMenu.Item
+      onSelect={props.onSelect}
+      class="flex cursor-pointer gap-2.5 rounded-lg px-2.5 py-2 outline-none data-[highlighted]:bg-hover"
+      classList={{ "text-danger": props.danger }}
+    >
+      <Icon name={props.icon} class="mt-0.5 size-4 shrink-0" />
+      <div>
+        <div class="text-sm">{props.children}</div>
+        <div class="text-xs text-muted">{props.hint}</div>
+      </div>
+    </DropdownMenu.Item>
+  );
+}

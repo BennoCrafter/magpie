@@ -10,5 +10,7 @@ export MAGPIE_DATA=dev/data DOWNLOADS=dev/media/downloads LIBRARY=dev/media/libr
   QBIT_URL=http://localhost:8091 QBIT_USER=dev QBIT_PASS=dev JELLYFIN_KEY= PORT=${PORT:-8000}
 mkdir -p dev/media/downloads dev/media/library
 venv/bin/python dev/fake_qbit.py &
-trap 'kill $! 2>/dev/null' EXIT INT TERM
+(cd web && pnpm install --silent && pnpm dev --port 5173) &  # the UI, with /api forwarded to server.py
+trap 'kill $(jobs -p) 2>/dev/null' EXIT INT TERM
+echo "open http://localhost:5173"
 venv/bin/python server.py

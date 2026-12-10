@@ -6,8 +6,10 @@ import os
 import re
 import threading
 import time
+from collections.abc import Callable, Hashable
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import jobs
@@ -15,13 +17,13 @@ import naming
 import store
 from services import prowlarr
 
-STATIC = Path(__file__).parent / "static"
+STATIC = Path(__file__).parent / "web" / "dist"  # built by `pnpm build` in web/
 CACHE_SECONDS = 600
 VERSION = os.environ.get("MAGPIE_VERSION", "dev")  # the release tag, set by the image build
 _cache, _cache_lock = {}, threading.Lock()
 
 
-def cached(key, fn):
+def cached(key: Hashable, fn: Callable[[], Any]) -> Any:
     """Prowlarr asks every indexer live and caches nothing; repeat searches within 10 minutes come from here."""
     with _cache_lock:
         hit = _cache.get(key)
@@ -37,24 +39,26 @@ def cached(key, fn):
     return value
 
 
-def search(query):
+def search(query: dict[str, str]) -> list[dict]:
     text, indexer = query.get("q", "").strip(), int(query.get("indexer", 0))
     if not text:
         raise ValueError("empty search")
-    return cached(("search", text.lower(), indexer),
-                  lambda: [{**r, **naming.release_info(r["title"])} for r in prowlarr.search(text, indexer)])
+    return cached(
+        ("search", text.lower(), indexer),
+        lambda: [{**r, **naming.release_info(r["title"])} for r in prowlarr.search(text, indexer)],
+    )
 
 
-def suggest(query):
+def suggest(query: dict[str, str]) -> dict:
     text = query.get("q", "").strip()
     return cached(("suggest", text.lower()), lambda: naming.clean_query(text))
 
 
-def add_job(body):
+def add_job(body: dict) -> dict:
     return {"id": jobs.add(body.get("title", ""), body.get("url"), body.get("size"), body.get("indexer"))}
 
 
-def test_webhook(body):
+def test_webhook(body: dict) -> dict:
     jobs.test_webhook(body.get("url"))
     return {}
 
@@ -85,7 +89,7 @@ class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=STATIC, **kwargs)
 
-    def authorized(self):
+    def authorized(self) -> bool:
         auth = self.headers.get("Authorization", "")
         user, password = "", ""
         if auth.startswith("Basic "):
@@ -119,9 +123,11 @@ class Handler(SimpleHTTPRequestHandler):
             route = lambda body: JOB_ACTIONS[m[2]](int(m[1]), body) or {}  # noqa: E731
         if not route:
             return self.send_json(404, {"error": "not found"})
-        self.respond(lambda: route(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}")))
+        self.respond(
+            lambda: route(json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or "{}"))
+        )
 
-    def respond(self, handler):
+    def respond(self, handler: Callable[[], Any]) -> None:
         """Bad input -> 400, a failing backend (Prowlarr, qBittorrent, TMDB...) -> 502."""
         try:
             self.send_json(200, handler())
@@ -130,7 +136,7 @@ class Handler(SimpleHTTPRequestHandler):
         except Exception as e:
             self.send_json(502, {"error": str(e)})
 
-    def send_json(self, status, body):
+    def send_json(self, status: int, body: Any) -> None:
         data = json.dumps(body).encode()
         self.send_response(status)
         self.send_header("Content-Type", "application/json")

@@ -25,10 +25,13 @@ _wake = threading.Event()
 
 # --- actions from the web UI ---
 
-def add(title, url, size=None, indexer=None):
+
+def add(title: str, url: str, size: int | None = None, indexer: str | None = None) -> int:
     if not (isinstance(url, str) and url.startswith(("magnet:", "http://", "https://"))):
         raise ValueError("not a torrent link")
-    job_id = store.add_job(title=str(title), url=url, size=size, indexer=indexer, status="downloading", created=time.time())
+    job_id = store.add_job(
+        title=str(title), url=url, size=size, indexer=indexer, status="downloading", created=time.time()
+    )
     try:
         qbit.add(url, job_id)
     except Exception as e:
@@ -37,7 +40,7 @@ def add(title, url, size=None, indexer=None):
     return job_id
 
 
-def rematch(job_id, body):
+def rematch(job_id: int, body: dict) -> None:
     """The user picked another TMDB title and/or fixed season/episode numbers per file."""
     j = store.job(job_id)
     m = dict(j["match"] or {})
@@ -46,8 +49,16 @@ def rematch(job_id, body):
         if kind not in ("tv", "movie"):
             raise ValueError("kind must be tv or movie")
         t = tmdb.details(kind, int(body["id"]))
-        m = {"kind": kind, "id": t["id"], "title": t["title"], "year": t["year"], "season": m.get("season"),
-             "confidence": "high", "reasons": ["picked by you"]}
+        m = {
+            "kind": kind,
+            "id": t["id"],
+            "title": t["title"],
+            "year": t["year"],
+            "season": m.get("season"),
+            "confidence": "high",
+            "score": 100,
+            "reasons": ["picked by you"],
+        }
         rows = naming.plan(m, [{"name": f["name"], "size": f["size"]} for f in j["files"] or []], LIBRARY)
     elif not m.get("id"):
         raise ValueError("pick the right title first")
@@ -65,7 +76,7 @@ def rematch(job_id, body):
         link(job_id)
 
 
-def _fix_row(m, row, fix):
+def _fix_row(m: dict, row: dict, fix: dict) -> None:
     if fix.get("skip"):
         row.update(dest=None, skip="skipped by you")
         return
@@ -75,15 +86,17 @@ def _fix_row(m, row, fix):
     try:
         season, eps = int(fix["season"]), [int(e) for e in fix["episodes"]]
     except (KeyError, TypeError, ValueError):
-        raise ValueError("season and episodes must be numbers")
+        raise ValueError("season and episodes must be numbers") from None
     if not eps:
         raise ValueError("give at least one episode number")
     folder = naming.show_folder(LIBRARY / "shows", m)
-    dest = naming.episode_dest(folder, naming.base_name(m), season, eps, naming.sub_lang(path), path.suffix.lower())
+    dest = naming.episode_dest(
+        folder, naming.base_name(m), season, eps, naming.sub_lang(path), path.suffix.lower()
+    )
     row.update(dest=dest, skip=None, season=season, episodes=eps, confidence="high", reason=None)
 
 
-def confirm(job_id):
+def confirm(job_id: int) -> None:
     j = store.job(job_id)
     if not (j["match"] or {}).get("id"):
         raise ValueError("pick the right title first")
@@ -92,20 +105,22 @@ def confirm(job_id):
         link(job_id)
 
 
-def cancel(job_id):
+def cancel(job_id: int) -> None:
     """Stop and delete the download (torrent + downloaded files). Library files stay."""
     j = store.job(job_id)
     h = j["hash"] or next((t["hash"] for t in qbit.torrents() if qbit.job_id(t) == job_id), None)
     if h and not j["cleaned"]:
         qbit.delete(h)
-    store.update_job(job_id, status="linked" if j["status"] == "linked" else "cancelled", cleaned=1, speed=None)
+    store.update_job(
+        job_id, status="linked" if j["status"] == "linked" else "cancelled", cleaned=1, speed=None
+    )
 
 
-def remove(job_id):
+def remove(job_id: int) -> None:
     store.delete_job(job_id, FINISHED)
 
 
-def unlink(job_id):
+def unlink(job_id: int) -> None:
     """Delete this job's files from the library ("delete from library"); the download is untouched."""
     j = store.job(job_id)
     for rel in j["linked"] or []:
@@ -114,25 +129,30 @@ def unlink(job_id):
     store.update_job(job_id, linked=[], status="cancelled" if j["cleaned"] else "review")
 
 
-def test_webhook(url):
+def test_webhook(url: str | None) -> None:
     url = str(url or store.settings()["discord_webhook"]).strip()
     if not url.startswith(notify.DISCORD_PREFIXES):
         raise ValueError("Enter a Discord webhook URL first")
     try:
         notify.discord(url, "👋 magpie test message: notifications reach this channel.")
     except Exception as e:
-        raise ValueError(f"Discord refused it: {e}")
+        raise ValueError(f"Discord refused it: {e}") from e
 
 
 # --- library ---
 
-def _source(t, name):
+
+def _source(t: dict, name: str) -> Path:
     """Where qBittorrent put a torrent file, as this container sees it."""
-    rel = Path(t["save_path"]).relative_to(QBIT_DOWNLOADS) if t["save_path"].startswith(QBIT_DOWNLOADS) else Path()
+    rel = (
+        Path(t["save_path"]).relative_to(QBIT_DOWNLOADS)
+        if t["save_path"].startswith(QBIT_DOWNLOADS)
+        else Path()
+    )
     return DOWNLOADS / rel / name
 
 
-def _hardlink(src, dest):
+def _hardlink(src: Path, dest: Path) -> None:
     """Replaces what's at dest atomically, so an upgrade never leaves the episode missing (and keeps Jellyfin's watch state)."""
     if dest.exists() and dest.samefile(src):
         return  # already linked (an episode linked early); rename() would leave the tmp link behind
@@ -143,7 +163,7 @@ def _hardlink(src, dest):
     tmp.replace(dest)
 
 
-def _remove_from_library(rel):
+def _remove_from_library(rel: str) -> None:
     (LIBRARY / rel).unlink(missing_ok=True)
     for d in (LIBRARY / rel).parents:  # drop folders that became empty, never the library roots
         if d in (LIBRARY, LIBRARY / "shows", LIBRARY / "movies") or any(d.iterdir()):
@@ -151,14 +171,14 @@ def _remove_from_library(rel):
         d.rmdir()
 
 
-def _jellyfin(paths):
+def _jellyfin(paths: list[str]) -> None:
     try:
         notify.jellyfin_updated([f"{JELLYFIN_LIBRARY}/{rel}" for rel in paths])
     except Exception as e:  # files are in place either way; Jellyfin's scheduled scan finds them later
         print("jellyfin:", e)
 
 
-def link(job_id, t=None, only=None):
+def link(job_id: int, t: dict | None = None, only: set[str] | None = None) -> None:
     """Hardlink planned files into the library.
     only: names of files that already finished while the rest of the torrent still downloads."""
     j = store.job(job_id)
@@ -177,7 +197,11 @@ def link(job_id, t=None, only=None):
     if partial:
         _jellyfin(new)
         store.update_job(job_id, linked=made)
-        eps = [r for r in j["files"] if r["dest"] in new and r.get("episodes") and Path(r["dest"]).suffix in naming.VIDEO]
+        eps = [
+            r
+            for r in j["files"]
+            if r["dest"] in new and r.get("episodes") and Path(r["dest"]).suffix in naming.VIDEO
+        ]
         if eps:
             tags = ", ".join(naming.episode_tag(r["season"], r["episodes"]) for r in eps)
             title = (j["match"] or {}).get("title") or j["title"]
@@ -192,7 +216,8 @@ def link(job_id, t=None, only=None):
 
 # --- the worker ---
 
-def _notify(j, event, text, once=True):
+
+def _notify(j: dict, event: str, text: str, once: bool = True) -> None:
     s = store.settings()
     if not s["notify"].get(event) or (once and event in (j["notified"] or [])):
         return
@@ -205,18 +230,20 @@ def _notify(j, event, text, once=True):
         print("discord:", e)
 
 
-def _should_link(j):
+def _should_link(j: dict) -> bool:
     if not any(r["dest"] and not r["skip"] for r in j["files"] or []):
         return False
     policy = store.settings()["link_policy"]
     return bool(j["confirmed"]) or policy == "always" or (policy == "confident" and j["confidence"] == "high")
 
 
-def step(j, t):
+def step(j: dict, t: dict) -> None:
     """Advance one job by what qBittorrent reports for its torrent."""
     job_id = j["id"]
     if j["status"] == "downloading" or not j["hash"]:
-        store.update_job(job_id, hash=t["hash"], progress=t["progress"], speed=t["dlspeed"], eta=t["eta"], state=t["state"])
+        store.update_job(
+            job_id, hash=t["hash"], progress=t["progress"], speed=t["dlspeed"], eta=t["eta"], state=t["state"]
+        )
     if not j["match"]:
         # shortcut: identifies inside the worker loop, so a slow LLM fallback delays other jobs' updates; move to a thread if that bites
         store.update_job(job_id, match=naming.identify(j["title"]))
@@ -239,7 +266,11 @@ def step(j, t):
         store.update_job(job_id, stalled_since=None)
     # episodes of a pack that are already complete go to Jellyfin now, if the job would be linked anyway
     if j["status"] == "downloading" and t["state"] not in DONE_STATES and j["files"] and _should_link(j):
-        pending = {r["name"] for r in j["files"] if r["dest"] and not r["skip"] and r["dest"] not in (j["linked"] or [])}
+        pending = {
+            r["name"]
+            for r in j["files"]
+            if r["dest"] and not r["skip"] and r["dest"] not in (j["linked"] or [])
+        }
         ready = pending & {f["name"] for f in qbit.files(t["hash"]) if f.get("progress", 0) >= 1}
         if ready:
             link(job_id, t, only=ready)
@@ -255,14 +286,18 @@ def step(j, t):
         else:
             store.update_job(job_id, status="review")
             reasons = "; ".join((j["match"] or {}).get("reasons") or []) or "please check the match"
-            _notify(store.job(job_id), "review", f"🔎 Needs review: {j['title']} → {naming.label(j['match'], j['title'])} ({reasons})")
+            _notify(
+                store.job(job_id),
+                "review",
+                f"🔎 Needs review: {j['title']} → {naming.label(j['match'], j['title'])} ({reasons})",
+            )
     # seeding is done (qBittorrent stopped it) and the files are safe in the library: free the download
     if j["status"] == "linked" and t["state"] in STOPPED_STATES and not j["cleaned"]:
         qbit.delete(t["hash"])
         store.update_job(job_id, cleaned=1)
 
 
-def sync():
+def sync() -> None:
     by_job = {qbit.job_id(t): t for t in qbit.torrents()}
     for j in store.jobs(f"cleaned=0 AND status IN {TRACKED}"):
         t = by_job.get(j["id"])
@@ -272,13 +307,15 @@ def sync():
             except Exception as e:
                 store.update_job(j["id"], error=str(e))
         elif j["status"] == "downloading" and time.time() - j["created"] > 120:
-            store.update_job(j["id"], status="error", error="torrent is not in qBittorrent (dead link, or removed there)")
+            store.update_job(
+                j["id"], status="error", error="torrent is not in qBittorrent (dead link, or removed there)"
+            )
             _notify(store.job(j["id"]), "failed", f"❌ Could not add: {j['title']}")
         elif j["status"] == "linked":
             store.update_job(j["id"], cleaned=1)  # removed in qBittorrent by hand
 
 
-def _loop():
+def _loop() -> None:
     while True:
         try:
             sync()
@@ -288,5 +325,5 @@ def _loop():
         _wake.clear()
 
 
-def start():
+def start() -> None:
     threading.Thread(target=_loop, daemon=True).start()

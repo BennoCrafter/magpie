@@ -5,6 +5,7 @@ import os
 import time
 import urllib.error
 import urllib.parse
+from typing import Any
 
 from services.http import request
 
@@ -14,17 +15,19 @@ URL_FOR_QBIT = os.environ.get("PROWLARR_FOR_QBIT", "http://localhost:9696")
 _unpaused = {}
 
 
-def _get(path, data=None, timeout=30):
+def _get(path: str, data: object = None, timeout: int = 30) -> Any:
     headers = {"X-Api-Key": KEY, **({"Content-Type": "application/json"} if data is not None else {})}
     return request(f"{URL}/api/v1/{path}", data, headers=headers, timeout=timeout)
 
 
-def indexers():
+def indexers() -> list[dict]:
     return [{"id": i["id"], "name": i["name"]} for i in _get("indexer") if i.get("enable")]
 
 
-def search(query, indexer_id, retry=True):
-    params = urllib.parse.urlencode({"query": query, "indexerIds": indexer_id, "type": "search", "limit": 100})
+def search(query: str, indexer_id: int, retry: bool = True) -> list[dict]:
+    params = urllib.parse.urlencode(
+        {"query": query, "indexerIds": indexer_id, "type": "search", "limit": 100}
+    )
     try:
         rows = _get(f"search?{params}", timeout=90)
     except urllib.error.HTTPError as e:
@@ -33,7 +36,7 @@ def search(query, indexer_id, retry=True):
         except ValueError:
             message = ""
         if "unavailable" not in message:
-            raise RuntimeError(message or str(e))
+            raise RuntimeError(message or str(e)) from e
         # Prowlarr pauses an indexer for minutes after one failed request (e.g. a VPN DNS hiccup);
         # its "test" lifts the pause when the site answers again. At most once a minute per indexer.
         if retry and time.time() - _unpaused.get(indexer_id, 0) > 60:
@@ -43,12 +46,23 @@ def search(query, indexer_id, retry=True):
                 return search(query, indexer_id, retry=False)
             except (urllib.error.URLError, RuntimeError):
                 pass
-        raise RuntimeError("unreachable right now (Prowlarr paused it after connection errors)")
-    return [{"title": r["title"], "size": r.get("size") or 0, "seeders": r.get("seeders") or 0,
-             "leechers": r.get("leechers") or 0, "indexer": r.get("indexer"), "date": r.get("publishDate"),
-             "info": r.get("infoUrl"), "hash": (r.get("infoHash") or "").lower(),
-             "url": r.get("magnetUrl") or r.get("downloadUrl")} for r in rows if r.get("magnetUrl") or r.get("downloadUrl")]
+        raise RuntimeError("unreachable right now (Prowlarr paused it after connection errors)") from e
+    return [
+        {
+            "title": r["title"],
+            "size": r.get("size") or 0,
+            "seeders": r.get("seeders") or 0,
+            "leechers": r.get("leechers") or 0,
+            "indexer": r.get("indexer"),
+            "date": r.get("publishDate"),
+            "info": r.get("infoUrl"),
+            "hash": (r.get("infoHash") or "").lower(),
+            "url": r.get("magnetUrl") or r.get("downloadUrl"),
+        }
+        for r in rows
+        if r.get("magnetUrl") or r.get("downloadUrl")
+    ]
 
 
-def url_for_qbit(url):
-    return URL_FOR_QBIT + url[len(URL):] if url.startswith(URL) else url
+def url_for_qbit(url: str) -> str:
+    return URL_FOR_QBIT + url[len(URL) :] if url.startswith(URL) else url

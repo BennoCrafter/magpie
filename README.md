@@ -5,9 +5,13 @@ files hardlinked into the Jellyfin library under their TMDB name.
 
 ```sh
 venv/bin/python tests/test_magpie.py   # naming, matching, job flow and routes
-node tests/search.test.mjs             # ranking, badges and filters
-dev/dev.sh                             # run on this Mac: http://localhost:8000
+(cd web && pnpm test)                  # ranking, badges and filters
+dev/dev.sh                             # run on this Mac: http://localhost:5173
+ruff format . && ruff check .          # Python style
 ```
+
+The UI is Solid + TypeScript + Tailwind in `web/` (`pnpm build` writes `web/dist`, which `server.py` serves; the
+Docker image builds it). Appearance and layout are per browser, in Settings → Appearance.
 
 `dev/dev.sh` searches minibob's Prowlarr for real (TMDB and Ollama too), but downloads go to `dev/fake_qbit.py`: it
 reads the file list, "downloads" in 30 s by writing tiny stand-in files, then stops seeding, so linking and cleanup
@@ -16,7 +20,8 @@ run end to end into `dev/media/library`. Put `TMDB_KEY` and `PROWLARR_KEY` in `.
 - **Search:** every indexer is asked on its own, so fast ones show results right away. A second query with typos fixed
   (TMDB, then the LLM) runs alongside. Results are cached for 10 minutes.
 - **Identify:** on download, guessit parses the release name and TMDB confirms it. The LLM (`OLLAMA_MODEL`, default
-  `qwen3:4b`) only steps in when that finds nothing, and its guess is never better than "medium".
+  `qwen3:4b`) only steps in when that finds nothing. The match gets a 0–100 score from title similarity, capped
+  by every doubt (LLM guess, year, same-named titles, season); 85+ is "high", 60+ "medium", an LLM guess at most 80.
 - **Link:** when qBittorrent finishes, each file gets a Jellyfin name
   (`shows/Title (Year) [tmdbid-N]/Season 02/Title (Year) S02E01.mkv`). An existing `Title (Year)` folder is reused.
   Whether it links on its own depends on the policy in Settings; anything unsure waits in the job list.

@@ -32,13 +32,13 @@ CREATE TABLE IF NOT EXISTS jobs (
 """)
 
 
-def _execute(sql, args):
+def _execute(sql: str, args: tuple) -> tuple[int | None, list[dict]]:
     with _lock:
         cur = _db.execute(sql, args)
         return cur.lastrowid, [dict(r) for r in cur]
 
 
-def jobs(where="1", *args):
+def jobs(where: str = "1", *args: object) -> list[dict]:
     rows = _execute(f"SELECT * FROM jobs WHERE {where} ORDER BY id DESC", args)[1]
     for r in rows:
         for c in JSON_COLUMNS:
@@ -46,55 +46,70 @@ def jobs(where="1", *args):
     return rows
 
 
-def job(job_id):
+def job(job_id: int) -> dict:
     rows = jobs("id=?", job_id)
     if not rows:
         raise ValueError("no such job")
     return rows[0]
 
 
-def add_job(**cols):
-    return _execute(f"INSERT INTO jobs ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", tuple(cols.values()))[0]
+def add_job(**cols: object) -> int:
+    return _execute(
+        f"INSERT INTO jobs ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})", tuple(cols.values())
+    )[0]
 
 
-def update_job(job_id, **cols):
+def update_job(job_id: int, **cols: object) -> None:
     values = [json.dumps(v) if k in JSON_COLUMNS and v is not None else v for k, v in cols.items()]
     _execute(f"UPDATE jobs SET {', '.join(f'{k}=?' for k in cols)} WHERE id=?", (*values, job_id))
 
 
-def delete_job(job_id, statuses):
-    _execute(f"DELETE FROM jobs WHERE id=? AND status IN ({', '.join('?' * len(statuses))})", (job_id, *statuses))
+def delete_job(job_id: int, statuses: tuple[str, ...]) -> None:
+    _execute(
+        f"DELETE FROM jobs WHERE id=? AND status IN ({', '.join('?' * len(statuses))})", (job_id, *statuses)
+    )
 
 
 # --- settings ---
 
 POLICIES = ("confident", "always", "never")
 EVENTS = ("review", "stalled", "failed", "added")
-DEFAULTS = {"link_policy": "confident", "discord_webhook": "", "notify": {"review": True, "stalled": True, "failed": True,
-            "added": False}, "stalled_hours": 6, "public_url": "", "filters": {"resolution": "", "language": ""},
-            "username": "", "password": ""}
+DEFAULTS = {
+    "link_policy": "confident",
+    "discord_webhook": "",
+    "notify": {"review": True, "stalled": True, "failed": True, "added": False},
+    "stalled_hours": 6,
+    "public_url": "",
+    "filters": {"resolution": "", "language": ""},
+    "username": "",
+    "password": "",
+}
 _settings_file = DATA / "settings.json"
 
 
-def settings():
+def settings() -> dict:
     try:
         s = json.loads(_settings_file.read_text())
     except (FileNotFoundError, ValueError):
         s = {}
-    return {**DEFAULTS, **s, "notify": {**DEFAULTS["notify"], **s.get("notify", {})},
-            "filters": {**DEFAULTS["filters"], **s.get("filters", {})}}
+    return {
+        **DEFAULTS,
+        **s,
+        "notify": {**DEFAULTS["notify"], **s.get("notify", {})},
+        "filters": {**DEFAULTS["filters"], **s.get("filters", {})},
+    }
 
 
-def public_settings():
+def public_settings() -> dict:
     s = settings()
     return {**s, "password": "", "auth": bool(s["username"] and s["password"])}
 
 
-def _hash(password, salt):
+def _hash(password: str, salt: str) -> str:
     return hashlib.scrypt(password.encode(), salt=salt.encode(), n=2**14, r=8, p=1).hex()
 
 
-def save_settings(body):
+def save_settings(body: dict) -> dict:
     old = settings()
     policy = body.get("link_policy", old["link_policy"])
     if policy not in POLICIES:
@@ -102,7 +117,7 @@ def save_settings(body):
     try:
         hours = min(max(float(body.get("stalled_hours", old["stalled_hours"])), 0.5), 24 * 14)
     except (TypeError, ValueError):
-        raise ValueError("Stalled after must be a number of hours")
+        raise ValueError("Stalled after must be a number of hours") from None
     hook = str(body.get("discord_webhook", old["discord_webhook"])).strip()
     if hook and not hook.startswith(DISCORD_PREFIXES):
         raise ValueError("Discord webhook must start with https://discord.com/api/webhooks/")
@@ -113,20 +128,27 @@ def save_settings(body):
         password = salt + "$" + _hash(str(body["password"]), salt)
     if username and not password:
         raise ValueError("Set a password together with the username")
-    s = {"link_policy": policy, "discord_webhook": hook, "stalled_hours": hours,
-         "notify": {e: bool(body.get("notify", old["notify"]).get(e, old["notify"][e])) for e in EVENTS},
-         "public_url": str(body.get("public_url", old["public_url"])).strip().rstrip("/"),
-         "filters": {k: str(body.get("filters", old["filters"]).get(k, "")) for k in DEFAULTS["filters"]},
-         "username": username, "password": password if username else ""}
+    s = {
+        "link_policy": policy,
+        "discord_webhook": hook,
+        "stalled_hours": hours,
+        "notify": {e: bool(body.get("notify", old["notify"]).get(e, old["notify"][e])) for e in EVENTS},
+        "public_url": str(body.get("public_url", old["public_url"])).strip().rstrip("/"),
+        "filters": {k: str(body.get("filters", old["filters"]).get(k, "")) for k in DEFAULTS["filters"]},
+        "username": username,
+        "password": password if username else "",
+    }
     tmp = _settings_file.with_suffix(".tmp")
     tmp.write_text(json.dumps(s, indent=2))
     tmp.replace(_settings_file)  # atomic, a crash never leaves half a file
     return public_settings()
 
 
-def check_login(username, password):
+def check_login(username: str, password: str) -> bool:
     s = settings()
     if not (s["username"] and s["password"]):
         return True
     salt, digest = s["password"].split("$", 1)
-    return secrets.compare_digest(username, s["username"]) and secrets.compare_digest(_hash(password, salt), digest)
+    return secrets.compare_digest(username, s["username"]) and secrets.compare_digest(
+        _hash(password, salt), digest
+    )

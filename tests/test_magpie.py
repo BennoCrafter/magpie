@@ -6,8 +6,12 @@ import tempfile
 from pathlib import Path
 
 tmp = Path(tempfile.mkdtemp())
-os.environ.update(MAGPIE_DATA=str(tmp / "data"), DOWNLOADS=str(tmp / "media/downloads"),
-                  LIBRARY=str(tmp / "media/library"), QBIT_DOWNLOADS="/downloads")
+os.environ.update(
+    MAGPIE_DATA=str(tmp / "data"),
+    DOWNLOADS=str(tmp / "media/downloads"),
+    LIBRARY=str(tmp / "media/library"),
+    QBIT_DOWNLOADS="/downloads",
+)
 sys.path.insert(0, str(Path(__file__).parent.parent))
 import jobs  # noqa: E402
 import naming  # noqa: E402
@@ -16,11 +20,41 @@ from services import llm, notify, qbit, tmdb  # noqa: E402
 
 GB = 1 << 30
 TMDB = {
-    ("tv", "Dexter Resurrection"): [{"kind": "tv", "id": 259909, "title": "Dexter: Resurrection", "original": "", "year": 2025, "popularity": 90, "poster": None}],
-    ("movie", "Dune"): [{"kind": "movie", "id": 438631, "title": "Dune", "original": "", "year": 2021, "popularity": 80, "poster": None},
-                        {"kind": "movie", "id": 841, "title": "Dune", "original": "", "year": 1984, "popularity": 20, "poster": None}],
+    ("tv", "Dexter Resurrection"): [
+        {
+            "kind": "tv",
+            "id": 259909,
+            "title": "Dexter: Resurrection",
+            "original": "",
+            "year": 2025,
+            "popularity": 90,
+            "poster": None,
+        }
+    ],
+    ("movie", "Dune"): [
+        {
+            "kind": "movie",
+            "id": 438631,
+            "title": "Dune",
+            "original": "",
+            "year": 2021,
+            "popularity": 80,
+            "poster": None,
+        },
+        {
+            "kind": "movie",
+            "id": 841,
+            "title": "Dune",
+            "original": "",
+            "year": 1984,
+            "popularity": 20,
+            "poster": None,
+        },
+    ],
 }
-tmdb.search = lambda kind, q, year=None: [dict(r) for r in TMDB.get((kind, q), []) if not year or r["year"] == year]
+tmdb.search = lambda kind, q, year=None: [
+    dict(r) for r in TMDB.get((kind, q), []) if not year or r["year"] == year
+]
 tmdb.seasons = lambda _id: 2
 llm.guess = lambda text, prompt=None: None
 notify.jellyfin_updated = lambda paths: updated.extend(paths)
@@ -35,8 +69,11 @@ assert m2["confidence"] == "medium" and "no year" in m2["reasons"][0], m2
 assert naming.identify("Dune.2021.2160p")["confidence"] == "high"
 assert naming.identify("Dexter.Resurrection.S07E01.1080p")["confidence"] == "low"  # TMDB knows 2 seasons
 assert naming.identify("Totally.Unknown.Thing.1080p")["id"] is None
-assert naming.safe('Dexter: Resurrection') == "Dexter - Resurrection"
-assert naming.release_info("The Mentalist S05 MULTi 1080p AMZN WEB DL REPACK DDP2 0 H264 Ralf")["seasons"] == [5]
+assert (m["score"], m2["score"]) == (98, 70)  # exact title; capped by two "Dune"s without a year
+assert naming.safe("Dexter: Resurrection") == "Dexter - Resurrection"
+assert naming.release_info("The Mentalist S05 MULTi 1080p AMZN WEB DL REPACK DDP2 0 H264 Ralf")[
+    "seasons"
+] == [5]
 assert naming.release_info("Breaking Bad S01-S05 Complete 1080p")["seasons"] == [1, 2, 3, 4, 5]
 r = naming.release_info("The Mentalist (2011) S4E01-24 WEBRip 1080p HEVC")
 assert r["seasons"] == [4] and len(r["episodes"]) == 24, r
@@ -46,25 +83,41 @@ assert naming.release_info("Inception.2010.1080p.BluRay")["kind"] == "movie"
 lib = tmp / "media/library"
 (lib / "shows/Dexter - Resurrection (2025)/Season 02").mkdir(parents=True)
 pack = "Dexter Resurrection S02 1080p"
-files = [{"name": f"{pack}/Dexter.Resurrection.S02E01.1080p.mkv", "size": GB},
-         {"name": f"{pack}/Dexter.Resurrection.S02E02.1080p.mkv", "size": GB},
-         {"name": f"{pack}/Dexter.Resurrection.S02E02.1080p.deu.forced.srt", "size": 50_000},
-         {"name": f"{pack}/Sample/sample.mkv", "size": 30 << 20},
-         {"name": f"{pack}/Bonus.mkv", "size": GB},
-         {"name": f"{pack}/info.nfo", "size": 1000}]
+files = [
+    {"name": f"{pack}/Dexter.Resurrection.S02E01.1080p.mkv", "size": GB},
+    {"name": f"{pack}/Dexter.Resurrection.S02E02.1080p.mkv", "size": GB},
+    {"name": f"{pack}/Dexter.Resurrection.S02E02.1080p.deu.forced.srt", "size": 50_000},
+    {"name": f"{pack}/Sample/sample.mkv", "size": 30 << 20},
+    {"name": f"{pack}/Bonus.mkv", "size": GB},
+    {"name": f"{pack}/info.nfo", "size": 1000},
+]
 rows = {r["name"].split("/")[-1]: r for r in naming.plan(m, files, lib)}
-assert rows["Dexter.Resurrection.S02E01.1080p.mkv"]["dest"] == \
-    "shows/Dexter - Resurrection (2025)/Season 02/Dexter - Resurrection (2025) S02E01.mkv", rows
+assert (
+    rows["Dexter.Resurrection.S02E01.1080p.mkv"]["dest"]
+    == "shows/Dexter - Resurrection (2025)/Season 02/Dexter - Resurrection (2025) S02E01.mkv"
+), rows
 assert rows["Dexter.Resurrection.S02E02.1080p.deu.forced.srt"]["dest"].endswith("S02E02.deu.forced.srt")
 assert rows["sample.mkv"]["skip"] and rows["info.nfo"]["skip"]
-assert rows["Bonus.mkv"]["dest"] is None and rows["Bonus.mkv"]["confidence"] == "low"  # no episode number: needs a fix
+assert (
+    rows["Bonus.mkv"]["dest"] is None and rows["Bonus.mkv"]["confidence"] == "low"
+)  # no episode number: needs a fix
 assert naming.overall(list(rows.values())) == "low"
-new = naming.plan({**m2, "id": 438631, "year": 2021, "title": "Dune"}, [{"name": "Dune.2021.mkv", "size": GB}], lib)
+new = naming.plan(
+    {**m2, "id": 438631, "year": 2021, "title": "Dune"}, [{"name": "Dune.2021.mkv", "size": GB}], lib
+)
 assert new[0]["dest"] == "movies/Dune (2021) [tmdbid-438631]/Dune (2021).mkv", new
 
 # --- job flow with a fake qBittorrent ---
-torrent = {"hash": "abc", "tags": "magpie, g1", "state": "downloading", "progress": 0.5, "dlspeed": 1000, "eta": 60,
-           "total_size": 2 * GB, "save_path": "/downloads/"}
+torrent = {
+    "hash": "abc",
+    "tags": "magpie, g1",
+    "state": "downloading",
+    "progress": 0.5,
+    "dlspeed": 1000,
+    "eta": 60,
+    "total_size": 2 * GB,
+    "save_path": "/downloads/",
+}
 qbit.add = lambda url, job_id: None
 qbit.torrents = lambda: [torrent]
 qbit.files = lambda h: files
@@ -78,7 +131,12 @@ for f in files:
 jid = jobs.add("Dexter.Resurrection.S02.1080p", "magnet:?xt=urn:btih:abc")
 jobs.sync()
 j = store.job(jid)
-assert j["status"] == "downloading" and j["hash"] == "abc" and j["match"]["id"] == 259909 and len(j["files"]) == 6, j
+assert (
+    j["status"] == "downloading"
+    and j["hash"] == "abc"
+    and j["match"]["id"] == 259909
+    and len(j["files"]) == 6
+), j
 
 torrent.update(state="uploading", progress=1)
 jobs.sync()
@@ -90,7 +148,9 @@ jobs.rematch(jid, {"files": [{"name": f"{pack}/Bonus.mkv", "season": 2, "episode
 j = store.job(jid)
 assert j["status"] == "linked" and len(j["linked"]) == 4, j
 ep1 = lib / "shows/Dexter - Resurrection (2025)/Season 02/Dexter - Resurrection (2025) S02E01.mkv"
-assert ep1.stat().st_ino == (src / "Dexter.Resurrection.S02E01.1080p.mkv").stat().st_ino  # a hardlink, not a copy
+assert (
+    ep1.stat().st_ino == (src / "Dexter.Resurrection.S02E01.1080p.mkv").stat().st_ino
+)  # a hardlink, not a copy
 assert (lib / "shows/Dexter - Resurrection (2025)/Season 02/Dexter - Resurrection (2025) S02E03.mkv").exists()
 assert updated and updated[0].startswith("/media/shows/"), updated
 
@@ -104,7 +164,9 @@ assert (lib / "shows").is_dir()  # empty show folders go, the library root stays
 
 # --- a confident pack: finished episodes reach the library while the rest still downloads ---
 pack2 = "Dexter Resurrection S02 720p"
-files2 = [{"name": f"{pack2}/Dexter.Resurrection.S02E0{n}.720p.mkv", "size": GB, "progress": 0} for n in (4, 5)]
+files2 = [
+    {"name": f"{pack2}/Dexter.Resurrection.S02E0{n}.720p.mkv", "size": GB, "progress": 0} for n in (4, 5)
+]
 torrent2 = dict(torrent, hash="def", tags="magpie, g2", state="downloading", progress=0.5)
 qbit.torrents = lambda: [torrent2]
 qbit.files = lambda h: files2
@@ -121,7 +183,8 @@ j = store.job(jid2)
 assert any("In Jellyfin now" in n and "S02E04" in n for n in notes), notes
 # the old folder was emptied by unlink above, so this lands in a new id-tagged folder
 assert j["status"] == "downloading" and j["linked"] == [
-    "shows/Dexter - Resurrection (2025) [tmdbid-259909]/Season 02/Dexter - Resurrection (2025) S02E04.mkv"], j
+    "shows/Dexter - Resurrection (2025) [tmdbid-259909]/Season 02/Dexter - Resurrection (2025) S02E04.mkv"
+], j
 assert (lib / j["linked"][0]).exists()
 files2[1]["progress"] = 1
 torrent2.update(state="uploading", progress=1)
@@ -131,7 +194,12 @@ assert j["status"] == "linked" and len(j["linked"]) == 2, j
 assert not list(lib.rglob("*.magpie-tmp"))  # re-linking an early episode leaves no temp link behind
 
 # --- settings and login ---
-for bad in [{"link_policy": "sometimes"}, {"discord_webhook": "http://evil"}, {"username": "ben"}, {"stalled_hours": "x"}]:
+for bad in [
+    {"link_policy": "sometimes"},
+    {"discord_webhook": "http://evil"},
+    {"username": "ben"},
+    {"stalled_hours": "x"},
+]:
     try:
         store.save_settings(bad)
         raise AssertionError(f"accepted {bad}")
@@ -140,7 +208,9 @@ for bad in [{"link_policy": "sometimes"}, {"discord_webhook": "http://evil"}, {"
 assert store.check_login("", "")  # no login configured
 s = store.save_settings({"username": "ben", "password": "pw"})
 assert s["auth"] and s["password"] == ""
-assert store.check_login("ben", "pw") and not store.check_login("ben", "nope") and not store.check_login("", "")
+assert (
+    store.check_login("ben", "pw") and not store.check_login("ben", "nope") and not store.check_login("", "")
+)
 store.save_settings({"username": ""})
 assert store.check_login("", "")
 try:
@@ -151,8 +221,15 @@ except ValueError:
 
 # --- TMDB details and the HTTP routes ---
 tmdb.get = lambda path, **params: {"id": 7, "name": "Severance", "first_air_date": "2022-02-18"}
-assert tmdb.details("tv", 7) == {"kind": "tv", "id": 7, "title": "Severance", "original": "", "year": 2022,
-                                 "popularity": 0, "poster": None}
+assert tmdb.details("tv", 7) == {
+    "kind": "tv",
+    "id": 7,
+    "title": "Severance",
+    "original": "",
+    "year": 2022,
+    "popularity": 0,
+    "poster": None,
+}
 import json  # noqa: E402
 import threading  # noqa: E402
 import urllib.error  # noqa: E402

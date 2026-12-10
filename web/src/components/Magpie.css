@@ -1,0 +1,153 @@
+.magpie svg * {
+  transform-box: fill-box;
+}
+
+/* a magpie stays black and white; in dark mode a light rim keeps it off the background */
+.magpie .ink {
+  fill: #1d1d1b;
+}
+
+:root[data-tone="dark"] .magpie .ink {
+  stroke: color-mix(in oklab, var(--fg) 45%, transparent);
+  stroke-width: 1.5;
+  paint-order: stroke;
+}
+
+.magpie-shadow {
+  fill: var(--fg);
+  opacity: 0.08;
+  transform-origin: center;
+  animation: magpie-shadow 9s ease-in-out infinite;
+}
+
+.magpie-body {
+  transform-origin: 50% 100%;
+  animation: magpie-hop 9s ease-in-out infinite;
+}
+
+.magpie-head {
+  transform-origin: 30% 80%;
+  animation: magpie-tilt 7s ease-in-out infinite;
+}
+
+.magpie-eye {
+  transform-origin: center;
+  animation: magpie-blink 4.3s infinite;
+}
+
+.magpie-sparkle {
+  transform-origin: center;
+  animation: magpie-twinkle 2.6s ease-in-out infinite;
+}
+
+.magpie.hop-now .magpie-body {
+  animation: magpie-jump 0.6s ease-out;
+}
+
+@keyframes magpie-blink {
+  0%,
+  92%,
+  100% {
+    scale: 1 1;
+  }
+  95% {
+    scale: 1 0.1;
+  }
+}
+
+/* look around, then peck towards the sparkle */
+@keyframes magpie-tilt {
+  0%,
+  18%,
+  100% {
+    rotate: 0deg;
+  }
+  24%,
+  40% {
+    rotate: -9deg;
+  }
+  46%,
+  60% {
+    rotate: 7deg;
+  }
+  70% {
+    rotate: 24deg;
+  }
+  73% {
+    rotate: 10deg;
+  }
+  76% {
+    rotate: 24deg;
+  }
+  82% {
+    rotate: 0deg;
+  }
+}
+
+/* two quick hops every cycle */
+@keyframes magpie-hop {
+  0%,
+  84%,
+  100% {
+    translate: 0 0;
+    scale: 1 1;
+  }
+  86% {
+    translate: 0 0;
+    scale: 1.04 0.94;
+  }
+  89% {
+    translate: 0 -10px;
+    scale: 0.97 1.04;
+  }
+  92% {
+    translate: 0 0;
+    scale: 1.03 0.96;
+  }
+  95% {
+    translate: 0 -6px;
+  }
+  98% {
+    translate: 0 0;
+  }
+}
+
+@keyframes magpie-shadow {
+  0%,
+  84%,
+  100% {
+    scale: 1;
+  }
+  89% {
+    scale: 0.75;
+  }
+  95% {
+    scale: 0.85;
+  }
+}
+
+@keyframes magpie-jump {
+  40% {
+    translate: 0 -22px;
+    rotate: -6deg;
+  }
+}
+
+@keyframes magpie-twinkle {
+  0%,
+  100% {
+    scale: 1;
+    rotate: 0deg;
+    opacity: 1;
+  }
+  50% {
+    scale: 0.7;
+    rotate: 45deg;
+    opacity: 0.6;
+  }
+}
+
+:root[data-motion="reduced"] .magpie *,
+:root[data-motion="off"] .magpie * {
+  animation: none !important;
+}

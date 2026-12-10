@@ -5,3 +5,5 @@ data
 .env
 .impeccable
 dev/media
+web/node_modules
+web/dist
