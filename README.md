@@ -6,6 +6,8 @@ files hardlinked into the Jellyfin library under their TMDB name.
 ```sh
 venv/bin/python tests/test_magpie.py   # naming, matching, job flow and routes
 (cd web && pnpm test)                  # ranking, badges and filters
+(cd web && pnpm e2e)                   # the whole flow in a browser, real search (needs Prowlarr), fake qBittorrent
+(cd web && pnpm shots)                 # the same, and saves the screenshots for ../portfolio/public/apps/magpie
 dev/dev.sh                             # run on this Mac: http://localhost:5173
 ruff format . && ruff check .          # Python style
 ```
