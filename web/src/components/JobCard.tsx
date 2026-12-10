@@ -29,6 +29,11 @@ function matchTitle(j: Job) {
   return `${m.title}${year}${season}`;
 }
 
+function libraryFolder(j: Job) {
+  const dest = j.files?.find((f) => f.dest)?.dest;
+  return dest ? `${dest.split("/").slice(0, 2).join("/")}/` : undefined;
+}
+
 function progressInfo(j: Job) {
   const parts = [`${Math.round(j.progress * 100)}%`];
   if (j.speed) parts.push(`${size(j.speed)}/s`);
@@ -43,7 +48,7 @@ export function JobCard(props: { job: Job; collapsed?: boolean }) {
   const j = () => props.job;
   const [expanded, setExpanded] = createSignal(!props.collapsed);
   const [error, setError] = createSignal("");
-  const [picking, setPicking] = createSignal(false);
+  const [picking, setPicking] = createSignal<"change" | "review" | false>(false);
   const [filesOpen, setFilesOpen] = createSignal<boolean | null>(null); // null: open only when a file needs a fix
   let card!: HTMLElement;
 
@@ -119,7 +124,7 @@ export function JobCard(props: { job: Job; collapsed?: boolean }) {
             {j().title}
           </p>
         </div>
-        <ActionsMenu job={j()} onPick={() => setPicking(true)} onFiles={() => setFilesOpen(true)} onAct={act} />
+        <ActionsMenu job={j()} onPick={() => setPicking("change")}onFiles={() => setFilesOpen(true)} onAct={act} />
       </div>
 
       <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-hover">
@@ -144,9 +149,8 @@ export function JobCard(props: { job: Job; collapsed?: boolean }) {
           </Show>
         </span>
         <Show when={canApprove()}>
-          <Button variant="primary" size="sm" onClick={() => run(() => api.jobAction(j().id, "confirm"))}>
-            <Icon name="check" class="size-3.5" />
-            Approve match
+          <Button variant="primary" size="sm" onClick={() => setPicking("review")}>
+            Review…
           </Button>
         </Show>
       </div>
@@ -168,10 +172,15 @@ export function JobCard(props: { job: Job; collapsed?: boolean }) {
         <FilesTable job={j()} open={filesOpen()} onOpenChange={setFilesOpen} onSave={(files) => run(() => api.fixFiles(j().id, files))} />
       </Show>
       <TitlePicker
-        open={picking()}
-        onOpenChange={setPicking}
+        open={!!picking()}
+        onOpenChange={(open) => setPicking(open && "change")}
         initial={j().match?.title || ""}
         onPick={(kind, id) => run(() => api.pickTitle(j().id, kind, id)).then(() => setPicking(false))}
+        current={j().match?.id ? { kind: j().match!.kind, id: j().match!.id!, dest: libraryFolder(j()) } : undefined}
+        reasons={picking() === "review" ? j().match?.reasons : undefined}
+        onConfirm={
+          picking() === "review" ? () => run(() => api.jobAction(j().id, "confirm")).then(() => setPicking(false)) : undefined
+        }
       />
       <Show when={props.collapsed}>
         <button type="button" class="mt-2 cursor-pointer text-xs text-muted hover:text-fg" onClick={() => setExpanded(false)}>

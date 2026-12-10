@@ -5,7 +5,7 @@ import { Icon } from "./ui/Icon";
 
 type Suggestion = Title & { fill: string };
 
-export const titleMeta = (t: Pick<Title, "year" | "kind">) => `${t.year ?? ""} · ${t.kind === "tv" ? "show" : "movie"}`;
+export const titleMeta = (t: Pick<Title, "year" | "kind">) => [t.year, t.kind === "tv" ? "show" : "movie"].filter(Boolean).join(" · ");
 
 export function SearchBar(props: { value: string; onSubmit: (text: string) => void }) {
   let input!: HTMLInputElement;

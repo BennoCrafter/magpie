@@ -51,9 +51,9 @@ const KEY = "magpie.appearance.v2"; // v2 keeps only what differs from DEFAULTS
 function load(): Appearance {
   try {
     const saved = JSON.parse(localStorage.getItem(KEY) || "{}");
-    return { ...DEFAULTS, ...saved, colors: { ...DEFAULTS.colors, ...saved.colors } };
+    return structuredClone({ ...DEFAULTS, ...saved, colors: { ...DEFAULTS.colors, ...saved.colors } });
   } catch {
-    return DEFAULTS;
+    return structuredClone(DEFAULTS);
   }
 }
 
