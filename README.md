@@ -6,7 +6,12 @@ files hardlinked into the Jellyfin library under their TMDB name.
 ```sh
 venv/bin/python tests/test_magpie.py   # naming, matching, job flow and routes
 node tests/search.test.mjs             # ranking, badges and filters
+dev/dev.sh                             # run on this Mac: http://localhost:8000
 ```
+
+`dev/dev.sh` searches minibob's Prowlarr for real (TMDB and Ollama too), but downloads go to `dev/fake_qbit.py`: it
+reads the file list, "downloads" in 30 s by writing tiny stand-in files, then stops seeding, so linking and cleanup
+run end to end into `dev/media/library`. Put `TMDB_KEY` and `PROWLARR_KEY` in `.env`.
 
 - **Search:** every indexer is asked on its own, so fast ones show results right away. A second query with typos fixed
   (TMDB, then the LLM) runs alongside. Results are cached for 10 minutes.
