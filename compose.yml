@@ -1,7 +1,7 @@
 services:
-  grabbr:
+  magpie:
     build: .
-    container_name: grabbr
+    container_name: magpie
     restart: unless-stopped
     env_file: .env                 # TMDB_KEY, PROWLARR_KEY, QBIT_USER, QBIT_PASS, JELLYFIN_KEY (see .env.example)
     environment:

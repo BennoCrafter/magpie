@@ -4,6 +4,6 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 COPY *.py ./
 COPY static static
-ENV GRABBR_DATA=/app/data PORT=8000 PYTHONUNBUFFERED=1
+ENV MAGPIE_DATA=/app/data PORT=8000 PYTHONUNBUFFERED=1
 EXPOSE 8000
 CMD ["python", "server.py"]

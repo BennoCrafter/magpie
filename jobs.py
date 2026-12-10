@@ -12,7 +12,7 @@ from pathlib import Path
 import clients
 import identify
 
-DATA = Path(os.environ.get("GRABBR_DATA", Path(__file__).parent / "data"))
+DATA = Path(os.environ.get("MAGPIE_DATA", Path(__file__).parent / "data"))
 DATA.mkdir(parents=True, exist_ok=True)
 # one mount holds both, so os.link works (hardlinks can't cross mounts or disks)
 DOWNLOADS = Path(os.environ.get("DOWNLOADS", "/media/downloads"))
@@ -125,7 +125,7 @@ def test_webhook(url):
     if not url.startswith(("https://discord.com/api/webhooks/", "https://discordapp.com/api/webhooks/")):
         raise ValueError("Enter a Discord webhook URL first")
     try:
-        clients.discord(url, "👋 grabbr test message: notifications reach this channel.")
+        clients.discord(url, "👋 magpie test message: notifications reach this channel.")
     except Exception as e:
         raise ValueError(f"Discord refused it: {e}")
 
@@ -147,7 +147,7 @@ def add(title, url, size=None, indexer=None):
     jid = x("INSERT INTO jobs (title, url, size, indexer, status, created) VALUES (?,?,?,?,'downloading',?)",
             str(title), url, size, indexer, time.time())
     try:
-        clients.add_torrent(url, f"grabbr,g{jid}")
+        clients.add_torrent(url, f"magpie,g{jid}")
     except Exception as e:
         set_job(jid, status="error", error=f"qBittorrent: {e}")
     _wake.set()
@@ -272,7 +272,7 @@ def link(jid, t=None, only=None):
             continue
         src, dest = source(t, r["name"]), LIBRARY / r["dest"]
         dest.parent.mkdir(parents=True, exist_ok=True)
-        tmp = dest.with_name(dest.name + ".grabbr-tmp")
+        tmp = dest.with_name(dest.name + ".magpie-tmp")
         tmp.unlink(missing_ok=True)
         os.link(src, tmp)
         tmp.replace(dest)  # atomic swap, an upgrade never leaves the episode missing

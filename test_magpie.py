@@ -1,11 +1,11 @@
-"""Self-check for naming, matching and the job flow, with fake TMDB/qBittorrent: venv/bin/python test_grabbr.py"""
+"""Self-check for naming, matching and the job flow, with fake TMDB/qBittorrent: venv/bin/python test_magpie.py"""
 
 import os
 import tempfile
 from pathlib import Path
 
 tmp = Path(tempfile.mkdtemp())
-os.environ.update(GRABBR_DATA=str(tmp / "data"), DOWNLOADS=str(tmp / "media/downloads"),
+os.environ.update(MAGPIE_DATA=str(tmp / "data"), DOWNLOADS=str(tmp / "media/downloads"),
                   LIBRARY=str(tmp / "media/library"), QBIT_DOWNLOADS="/downloads")
 import clients  # noqa: E402
 import identify  # noqa: E402
@@ -60,7 +60,7 @@ new = identify.plan({**m2, "id": 438631, "year": 2021, "title": "Dune"}, [{"name
 assert new[0]["dest"] == "movies/Dune (2021) [tmdbid-438631]/Dune (2021).mkv", new
 
 # --- job flow with a fake qBittorrent ---
-torrent = {"hash": "abc", "tags": "grabbr, g1", "state": "downloading", "progress": 0.5, "dlspeed": 1000, "eta": 60,
+torrent = {"hash": "abc", "tags": "magpie, g1", "state": "downloading", "progress": 0.5, "dlspeed": 1000, "eta": 60,
            "total_size": 2 * GB, "save_path": "/downloads/"}
 clients.add_torrent = lambda url, tag: None
 clients.torrents = lambda: [torrent]
@@ -102,7 +102,7 @@ assert (lib / "shows").is_dir()  # empty show folders go, the library root stays
 # --- a confident pack: finished episodes reach the library while the rest still downloads ---
 pack2 = "Dexter Resurrection S02 720p"
 files2 = [{"name": f"{pack2}/Dexter.Resurrection.S02E0{n}.720p.mkv", "size": GB, "progress": 0} for n in (4, 5)]
-torrent2 = dict(torrent, hash="def", tags="grabbr, g2", state="downloading", progress=0.5)
+torrent2 = dict(torrent, hash="def", tags="magpie, g2", state="downloading", progress=0.5)
 clients.torrents = lambda: [torrent2]
 clients.torrent_files = lambda h: files2
 for f in files2:
@@ -144,4 +144,4 @@ try:
     raise AssertionError("accepted a file url")
 except ValueError:
     pass
-print("grabbr ok")
+print("magpie ok")

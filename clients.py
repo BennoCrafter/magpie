@@ -21,7 +21,7 @@ OLLAMA, OLLAMA_MODEL = ENV("OLLAMA_URL", "http://localhost:11434"), ENV("OLLAMA_
 def http(url, data=None, headers=None, opener=None, timeout=30, raw=False):
     """GET, or POST when data is given (dict -> form, anything else -> JSON). Returns parsed JSON or text."""
     body = None
-    headers = {"User-Agent": "grabbr", **(headers or {})}  # Discord's Cloudflare blocks urllib's default agent
+    headers = {"User-Agent": "magpie", **(headers or {})}  # Discord's Cloudflare blocks urllib's default agent
     if isinstance(data, dict) and headers.get("Content-Type") != "application/json":
         body = urllib.parse.urlencode(data).encode()
     elif data is not None:
@@ -106,7 +106,7 @@ def add_torrent(url, tag):
 
 
 def torrents():
-    return qbit("torrents/info?tag=grabbr")
+    return qbit("torrents/info?tag=magpie")
 
 
 def torrent_files(h):

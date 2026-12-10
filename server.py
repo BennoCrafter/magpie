@@ -48,7 +48,7 @@ class Handler(SimpleHTTPRequestHandler):
         if jobs.check_login(user, password):
             return True
         self.send_response(401)
-        self.send_header("WWW-Authenticate", 'Basic realm="grabbr"')
+        self.send_header("WWW-Authenticate", 'Basic realm="magpie"')
         self.send_header("Content-Length", "0")
         self.end_headers()
         return False
