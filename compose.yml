@@ -1,6 +1,6 @@
 services:
   magpie:
-    build: .
+    image: ghcr.io/bennocrafter/magpie:latest   # published by .github/workflows/release.yml
     container_name: magpie
     restart: unless-stopped
     env_file: .env                 # TMDB_KEY, PROWLARR_KEY, QBIT_USER, QBIT_PASS, JELLYFIN_KEY (see .env.example)

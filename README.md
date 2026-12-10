@@ -24,4 +24,8 @@ run end to end into `dev/media/library`. Put `TMDB_KEY` and `PROWLARR_KEY` in `.
   Library files are hardlinks, so they stay. Deleting a job never touches the library.
 - Downloads and library must sit under one mount (`/media/downloads`, `/media/library`), or hardlinks fail.
 
-Runs as the homie app `magpie` on minibob (`compose.yml`, secrets in `.env`, see `.env.example`).
+**Release:** publish a GitHub Release `vX.Y.Z`; the workflow tests, then pushes `ghcr.io/bennocrafter/magpie` (`X.Y.Z`,
+`X.Y`, `X`, `latest`; amd64 + arm64). The version shows next to the logo.
+
+Runs as the homie app `magpie` on minibob from `:latest` (`compose.yml`, secrets in `.env`, see `.env.example`):
+`homie update magpie` pulls the newest release.

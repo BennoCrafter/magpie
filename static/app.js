@@ -323,6 +323,10 @@ $("#save").onclick = async (e) => {
   } catch (err) { $("#settings-error").textContent = err.message; }
 };
 
+api("/api/version").then(({ version }) => {
+  $("#version").textContent = version;
+  if (version !== "dev") $("#version").href += `/tag/${encodeURIComponent(version)}`;
+}).catch(() => {});
 await loadSettings().catch(() => {});
 renderFilters();
 loadJobs(); setInterval(loadJobs, 2000);

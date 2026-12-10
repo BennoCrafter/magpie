@@ -17,6 +17,7 @@ from services import prowlarr
 
 STATIC = Path(__file__).parent / "static"
 CACHE_SECONDS = 600
+VERSION = os.environ.get("MAGPIE_VERSION", "dev")  # the release tag, set by the image build
 _cache, _cache_lock = {}, threading.Lock()
 
 
@@ -60,6 +61,7 @@ def test_webhook(body):
 
 GET = {
     "/api/jobs": lambda q: store.jobs(),
+    "/api/version": lambda q: {"version": VERSION},
     "/api/settings": lambda q: store.public_settings(),
     "/api/indexers": lambda q: cached("indexers", prowlarr.indexers),
     "/api/suggest": suggest,
