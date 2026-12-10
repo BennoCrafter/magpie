@@ -124,7 +124,7 @@ export function JobCard(props: { job: Job; collapsed?: boolean }) {
             {j().title}
           </p>
         </div>
-        <ActionsMenu job={j()} onPick={() => setPicking("change")}onFiles={() => setFilesOpen(true)} onAct={act} />
+        <ActionsMenu job={j()} onPick={() => setPicking("change")} onFiles={() => setFilesOpen(true)} onAct={act} />
       </div>
 
       <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-hover">

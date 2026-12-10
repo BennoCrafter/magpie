@@ -232,7 +232,7 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
         </div>
       </Tabs>
       <div class="flex items-center gap-3 border-t border-line px-5 py-3 text-xs">
-        <SaveStatus status={status()} tab={tab()} />
+        <SaveStatus status={status()} />
         <span class="flex-1" />
         <Button onClick={() => props.onOpenChange(false)}>Done</Button>
       </div>
@@ -240,20 +240,15 @@ export function SettingsDialog(props: { open: boolean; onOpenChange: (open: bool
   );
 }
 
-function SaveStatus(props: { status: "saved" | "saving" | { error: string } | null; tab: string }) {
+function SaveStatus(props: { status: "saved" | "saving" | { error: string } | null }) {
   return (
-    <Show
-      when={props.tab !== "appearance"}
-      fallback={<span class="text-muted">Appearance applies right away and is kept in this browser.</span>}
-    >
-      <Show when={props.status}>
-        {(st) => {
-          const s = st();
-          if (s === "saving") return <span class="inline-flex items-center gap-1.5 text-muted"><span class="spinner size-3!" /> Saving…</span>;
-          if (s === "saved") return <span class="inline-flex items-center gap-1 text-ok"><Icon name="check" class="size-3.5 [animation:check-pop_.4s_ease-out]" /> Saved</span>;
-          return <span class="text-danger">{s.error}</span>;
-        }}
-      </Show>
+    <Show when={props.status}>
+      {(st) => {
+        const s = st();
+        if (s === "saving") return <span class="inline-flex items-center gap-1.5 text-muted"><span class="spinner size-3!" /> Saving…</span>;
+        if (s === "saved") return <span class="inline-flex items-center gap-1 text-ok"><Icon name="check" class="size-3.5 [animation:check-pop_.4s_ease-out]" /> Saved</span>;
+        return <span class="text-danger">{s.error}</span>;
+      }}
     </Show>
   );
 }
