@@ -59,3 +59,17 @@ def test_llm_providers(monkeypatch: pytest.MonkeyPatch):
     assert headers["Authorization"] == "Bearer or"
     assert llm.Llm({"provider": "ollama", "url": "http://box:11434"}).base() == "http://box:11434/v1"
     assert llm.Llm({"provider": "anthropic"}).model() == "claude-opus-5-5"
+
+
+def test_prowlarr_links_for_the_client():
+    """By default the client fetches Prowlarr's .torrent links at localhost (it sits in the VPN network), as before 1.3."""
+    from magpie.plugins.indexers.prowlarr import Prowlarr
+
+    p = Prowlarr({"id": "p", "name": "P", "options": {"url": "http://host.docker.internal:9696"}})
+    assert (
+        p.url_for_client("http://host.docker.internal:9696/1/download?x")
+        == "http://localhost:9696/1/download?x"
+    )
+    assert p.url_for_client("magnet:?xt=abc") == "magnet:?xt=abc"
+    p = Prowlarr({"id": "p", "name": "P", "options": {"url": "http://pr:9696", "url_for_client": ""}})
+    assert p.url_for_client("http://pr:9696/1/download") == "http://pr:9696/1/download"

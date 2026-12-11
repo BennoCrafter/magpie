@@ -40,10 +40,10 @@ class Prowlarr(IndexerBackend):
         Option(
             "url_for_client",
             "Prowlarr as the download client sees it",
-            "",
+            "http://localhost:9696",
             "Some results are .torrent links that point at Prowlarr itself, and the download client fetches them on "
-            "its own. If it sees Prowlarr under another address (qBittorrent behind a VPN container often reaches it "
-            "as http://localhost:9696), put that address here. Empty: the same URL as above.",
+            "its own. qBittorrent behind a VPN container usually reaches Prowlarr as http://localhost:9696, the "
+            "default. Empty: the client reaches it at the same URL as magpie.",
             env="PROWLARR_FOR_QBIT",
             more=True,
         ),
