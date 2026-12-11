@@ -55,6 +55,13 @@ test("ranking, badges and filters", () => {
     "Obsession 2023 S01 1080p WEB", "Obsession.1976.1080p.BluRay", "Fatal.Obsession.2019.1080p.WEB", "Murder Obsession (1981) [720p] [BluRay]"]);
   assert.equal(rank("obsesion", pool)[0].title, "Obsession 2023 S01 1080p WEB");  // typo still finds the exact title
   assert.equal(rank("obsession s1", pool)[0].title, "Obsession 2023 S01 1080p WEB"); // season token is not part of the title
+  const rm = [
+    { title: "Rick.and.Morty.S09E02.1080p.x265-ELiTE", name: "Rick and Morty", seeders: 5000, seasons: [9], episodes: [2] },
+    { title: "Rick and Morty (2013) S09 (1080p Bluray x265)", name: "Rick and Morty", seeders: 171, seasons: [9], episodes: [] },
+    { title: "Rick and Morty (2013) S01 S09 (1080p Bluray x265)", name: "Rick and Morty", seeders: 43, seasons: [1, 9], episodes: [] },
+  ];
+  assert.equal(rank("rick and morty s9", rm)[0].seasons.length + rank("rick and morty s9", rm)[0].episodes.length, 1); // season pack first
+  assert.equal(rank("rick and morty s9e2", rm)[0].episodes[0], 2); // the asked episode first
   const rows = [
     { title: "A", seeders: 9, size: 1, d: describe("Show S01 1080p x265 German") },
     { title: "B", seeders: 3, size: 5, d: describe("Show S01 2160p x264 MULTi") },

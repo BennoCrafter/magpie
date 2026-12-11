@@ -77,7 +77,11 @@ export function score(query: string, name: string) {
  * "Best match": exact title first (guessit's title for the release equals the search), then text similarity,
  * then health; dead torrents (0 seeders) always last. Text alone ties for one-word searches like "obsession".
  */
-export function rank<T extends Pick<Release, "title" | "name" | "seeders">>(query: string, rows: T[]): T[] {
+export function rank<T extends Pick<Release, "title" | "name" | "seeders"> & Partial<Pick<Release, "seasons" | "episodes">>>(
+  query: string,
+  rows: T[],
+): T[] {
+  const want = wanted(query);
   const q = norm(query.replace(/\b(s\d{1,2}(\s*e\d{1,3})?|season\s*\d{1,2})\b/gi, " "));
   if (!q) return [...rows].sort((a, b) => b.seeders - a.seeders);
   const scored = rows.map((r): [number, T] => {
@@ -88,12 +92,22 @@ export function rank<T extends Pick<Release, "title" | "name" | "seeders">>(quer
     const edge = name.startsWith(`${q} `) || name.endsWith(` ${q}`);
     const title = name === q ? 20 : sameWords ? 15 : edge ? 4 : 0;
     const health = (r.seeders > 0 ? 1000 : 0) + 3 * Math.log2(r.seeders + 1);
-    return [health + title + Math.min(text, 25), r];
+    return [health + title + scope(r, want) + Math.min(text, 25), r];
   });
   return scored
     .filter(([s]) => s > 0)
     .sort((a, b) => b[0] - a[0])
     .map(([, r]) => r);
+}
+
+/** Bonus for releases that cover what was asked: "show s9" prefers the season pack over single episodes. */
+function scope(r: Partial<Pick<Release, "seasons" | "episodes">>, want: Wanted | null): number {
+  const seasons = r.seasons ?? [];
+  if (!want || !seasons.includes(want.season)) return 0;
+  const eps = r.episodes ?? [];
+  if (want.episode != null) return eps.includes(want.episode) ? 60 : 0;
+  if (seasons.length === 1) return eps.length ? 0 : 60; // the season pack itself
+  return eps.length ? 0 : 20; // multi-season pack
 }
 
 /** Season/episode asked for in the search box: "mentalist s6", "s06e03", "season 6". */
