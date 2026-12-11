@@ -1,7 +1,7 @@
 import { createSignal } from "solid-js";
 import { api, type Settings } from "../lib/api";
 
-/** Server-side settings (store.py). Appearance is per browser, see lib/appearance.ts. */
+/** Server-side settings (magpie/store/settings.py). Appearance is per browser, see lib/appearance.ts. */
 export const [settings, setSettings] = createSignal<Settings | null>(null);
 /** The first answer came back, so we know whether this browser must sign in first. */
 export const [ready, setReady] = createSignal(false);

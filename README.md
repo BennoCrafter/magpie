@@ -4,26 +4,36 @@ Search torrent indexers (through Prowlarr) with fuzzy ranking, download with one
 files hardlinked into the Jellyfin library under their TMDB name.
 
 ```sh
-venv/bin/python tests/test_magpie.py   # naming, matching, job flow and routes
-(cd web && pnpm test)                  # ranking, badges and filters
-(cd web && pnpm e2e)                   # the whole flow in a browser, real search (needs Prowlarr), fake qBittorrent
+venv/bin/python -m pytest -q           # naming, search ranking, job flow, settings and routes
+(cd web && pnpm test)                  # filters and sorting in the browser
+(cd web && pnpm e2e)                   # the whole flow in a browser, real search (needs Prowlarr), demo client
 (cd web && pnpm shots)                 # the same, and saves the screenshots for ../portfolio/public/apps/magpie
 dev/dev.sh                             # run on this Mac: http://localhost:5173
 ruff format . && ruff check .          # Python style
 ```
 
-The UI is Solid + TypeScript + Tailwind in `web/` (`pnpm build` writes `web/dist`, which `server.py` serves; the
+The UI is Solid + TypeScript + Tailwind in `web/` (`pnpm build` writes `web/dist`, which magpie serves; the
 Docker image builds it). Appearance and layout are per browser, in Settings → Appearance.
 
-`dev/dev.sh` searches your Prowlarr for real (TMDB and Ollama too), but downloads go to `dev/fake_qbit.py`: it
-reads the file list, "downloads" in 30 s by writing tiny stand-in files, then stops seeding, so linking and cleanup
-run end to end into `dev/media/library`. Put `TMDB_KEY` and `PROWLARR_KEY` in `.env`, plus `PROWLARR_URL` and
-`OLLAMA_URL` if they don't run on localhost.
+The backend is the `magpie/` package (`python -m magpie`): `api/` the HTTP server and routes, `store/` settings, jobs
+and login sessions, `jobs/` the worker and the library on disk, `naming/` release names, `plugins/` everything
+swappable, `app.py` wires them together.
 
-- **Search:** every indexer is asked on its own, so fast ones show results right away. A second query with typos fixed
-  (TMDB, then the LLM) runs alongside. Results are cached for 10 minutes.
-- **Identify:** on download, guessit parses the release name and TMDB confirms it. The LLM (`OLLAMA_MODEL`, default
-  `qwen3:4b`) only steps in when that finds nothing. The match gets a 0–100 score from title similarity, capped
+`dev/dev.sh` searches your Prowlarr for real (TMDB and the LLM too), but downloads go to the demo client: it reads the
+file list, "downloads" in 30 s by writing tiny stand-in files, then stops seeding, so linking and cleanup run end to
+end into `dev/media/library`. Put `TMDB_KEY` and `PROWLARR_KEY` in `.env`, plus `PROWLARR_URL` and `OLLAMA_URL` (or
+`LLM_URL`) if they don't run on localhost.
+
+- **Search:** runs on the server (`magpie/plugins/search.py`) and streams to the browser as server-sent events. Every indexer is asked on
+  its own, so fast ones show results right away; "s9" goes out as "S09", the form indexers match. A second query with
+  typos fixed runs alongside: TMDB first, then a fuzzy match against TMDB's top-rated, popular and trending titles
+  and your library (kept a day in `data/titles.json`), then the LLM. Results are recognized, scored and cached on the server; the browser
+  only filters and sorts.
+- **Plugins:** the indexer backend, download client, recognizers, scorers, filters and service settings are classes in
+  `magpie/plugins/`; their options (connections, paths, weights, word lists) are in Settings → Advanced. To add one, see
+  `.claude/skills/extend-magpie/SKILL.md`.
+- **Identify:** on download, guessit parses the release name and TMDB confirms it. The LLM (any OpenAI-compatible API, Ollama's
+  by default, model `qwen3:4b`) only steps in when that finds nothing. The match gets a 0–100 score from title similarity, capped
   by every doubt (LLM guess, year, same-named titles, season); 85+ is "high", 60+ "medium", an LLM guess at most 80.
 - **Link:** when qBittorrent finishes, each file gets a Jellyfin name
   (`shows/Title (Year) [tmdbid-N]/Season 02/Title (Year) S02E01.mkv`). An existing `Title (Year)` folder is reused.
@@ -37,5 +47,6 @@ run end to end into `dev/media/library`. Put `TMDB_KEY` and `PROWLARR_KEY` in `.
 
 **Run it:** copy `compose.yml` and `.env.example` (as `.env`) to the server, fill in the keys, `docker compose up -d`,
 then open port 8014. Service URLs default to Prowlarr, qBittorrent, Jellyfin and Ollama on the Docker host; set
-`PROWLARR_URL` etc. in `.env` otherwise. Data goes to `./data`, downloads and library to `./media` (or set `DATA`).
+`PROWLARR_URL` etc. in `.env` otherwise. The variables are only defaults: everything can be changed in Settings →
+Advanced, where saved values win. Data goes to `./data`, downloads and library to `./media` (or set `DATA`).
 `docker compose pull && docker compose up -d` updates to the newest release.

@@ -17,7 +17,7 @@ export function Segmented(props: {
         {([value, label]) => (
           <button
             type="button"
-            aria-pressed={props.value === value}
+            aria-pressed={props.value === value ? "true" : "false"}
             onClick={() => props.onChange(value)}
             class="cursor-pointer rounded-md px-2.5 py-1 text-xs whitespace-nowrap text-muted transition-all hover:text-fg aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-fg aria-pressed:shadow-sm"
           >

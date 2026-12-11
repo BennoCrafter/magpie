@@ -22,8 +22,8 @@ jobs:
           node-version: 22
       - name: Tests
         run: |
-          pip install -r requirements.txt
-          python tests/test_magpie.py
+          pip install -r requirements.txt pytest
+          python -m pytest -q
           corepack enable
           cd web && pnpm install --frozen-lockfile && pnpm test && pnpm exec tsc --noEmit
       - uses: docker/setup-qemu-action@v3

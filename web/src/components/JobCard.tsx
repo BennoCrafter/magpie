@@ -1,19 +1,24 @@
 // One download job: what it was matched to and how sure magpie is, progress, and what you can do with it.
 import { DropdownMenu } from "@kobalte/core/dropdown-menu";
-import { createEffect, createSignal, type JSX, Show } from "solid-js";
+import { createEffect, createSignal, Show } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { api, type Confidence, type Job, type JobAction } from "../lib/api";
 import { size } from "../lib/format";
-import { highlighted, loadJobs } from "../state/jobs";
+import { highlighted, loadJobs, setHighlighted } from "../state/jobs";
+import { appearance } from "../lib/appearance";
+import { settings } from "../state/settings";
+import { toast } from "./ui/toast";
 import { FilesTable } from "./FilesTable";
 import { TitlePicker } from "./TitlePicker";
 import { Button } from "./ui/Button";
 import { confirm } from "./ui/confirm";
+import { Marquee } from "./ui/Marquee";
 import { Icon, type IconName } from "./ui/Icon";
 
 const STATUS: Record<Job["status"], { label: string; color: string }> = {
   downloading: { label: "Downloading", color: "text-muted" },
   review: { label: "Needs review", color: "text-warn" },
-  linked: { label: "In Jellyfin", color: "text-ok" },
+  linked: { label: "In library", color: "text-ok" },
   error: { label: "Failed", color: "text-danger" },
   cancelled: { label: "Cancelled", color: "text-muted" },
 };
@@ -39,8 +44,8 @@ function progressInfo(j: Job) {
   if (j.speed) parts.push(`${size(j.speed)}/s`);
   if (j.eta && j.eta < 8640000) parts.push(`${Math.round(j.eta / 60)} min left`);
   if (j.stalled_since) parts.push("stalled");
-  else if (j.state === "metaDL") parts.push("finding peers");
-  if (j.linked?.length) parts.push(`${j.linked.length} in Jellyfin`);
+  else if (j.state === "metadata") parts.push("finding peers");
+  if (j.linked?.length) parts.push(`${j.linked.length} in library`);
   return parts.join(" · ");
 }
 
@@ -52,9 +57,12 @@ export function JobCard(props: { job: Job; collapsed?: boolean }) {
   const [filesOpen, setFilesOpen] = createSignal<boolean | null>(null); // null: open only when a file needs a fix
   let card!: HTMLElement;
 
-  createEffect(() => {
-    if (highlighted() === j().id) card.scrollIntoView({ block: "center", behavior: "smooth" });
-  });
+  createEffect(
+    () => highlighted() === j().id,
+    (on) => {
+      if (on) card.scrollIntoView({ block: "center", behavior: "smooth" });
+    },
+  );
 
   const is = (...statuses: Job["status"][]) => statuses.includes(j().status);
   const canApprove = () => !!j().match?.id && !j().confirmed && is("downloading", "review");
@@ -77,7 +85,7 @@ export function JobCard(props: { job: Job; collapsed?: boolean }) {
     if (action === "cancel") {
       const ok = await confirm({
         title: "Stop and delete this download?",
-        body: `qBittorrent stops “${name}” and deletes what it downloaded. Files already in Jellyfin stay.`,
+        body: `The download client stops “${name}” and deletes what it downloaded. Files already in your library stay.`,
         action: "Stop & delete",
         danger: true,
       });
@@ -86,9 +94,18 @@ export function JobCard(props: { job: Job; collapsed?: boolean }) {
     if (action === "unlink") {
       const count = j().linked?.length ?? 0;
       const ok = await confirm({
-        title: "Remove from Jellyfin?",
-        body: `Deletes the ${count} file${count === 1 ? "" : "s"} this download put into your Jellyfin library. The download itself is not touched.`,
-        action: "Remove from Jellyfin",
+        title: "Remove from the library?",
+        body: `Deletes the ${count} file${count === 1 ? "" : "s"} this download put into your library. The download itself is not touched.`,
+        action: "Remove from library",
+        danger: true,
+      });
+      if (!ok) return;
+    }
+    if (action === "remove") {
+      const ok = await confirm({
+        title: "Remove it from the list?",
+        body: `“${name}” disappears from your downloads. No files are touched, neither the download nor the library.`,
+        action: "Remove",
         danger: true,
       });
       if (!ok) return;
@@ -105,7 +122,8 @@ export function JobCard(props: { job: Job; collapsed?: boolean }) {
           onClick={() => setExpanded(true)}
           class="surface flex w-full cursor-pointer items-center gap-3 rounded-xl border border-line px-3.5 py-2.5 text-left hover:border-muted"
         >
-          <span class="min-w-0 flex-1 truncate text-[13px] font-medium">{matchTitle(j())}</span>
+          <Poster job={j()} class="w-6" />
+          <Marquee text={matchTitle(j())} class="flex-1 text-[13px] font-medium" />
           <span class={`shrink-0 text-xs font-semibold ${STATUS[j().status].color}`}>{STATUS[j().status].label}</span>
           <Icon name="chevron" class="size-3.5 shrink-0 -rotate-90 text-muted" />
         </button>
@@ -114,27 +132,34 @@ export function JobCard(props: { job: Job; collapsed?: boolean }) {
     <article
       ref={card}
       id={`job-${j().id}`}
-      class="animate-row surface rounded-2xl border border-line p-4 shadow-card transition-shadow"
-      classList={{ "ring-2 ring-primary": highlighted() === j().id }}
+      class={["animate-row surface rounded-2xl border border-line p-4 shadow-card transition-shadow", { "ring-2 ring-primary": highlighted() === j().id }]}
     >
       <div class="flex items-start gap-3">
-        <div class="min-w-0 flex-1">
+        <Poster job={j()} class="w-11" />
+        {/* in a collapsed list, the header folds the card up again */}
+        <button
+          type="button"
+          disabled={!props.collapsed}
+          aria-expanded={props.collapsed ? "true" : undefined}
+          onClick={() => {
+            setExpanded(false);
+            if (highlighted() === j().id) setHighlighted(null);
+          }}
+          class="min-w-0 flex-1 text-left enabled:cursor-pointer"
+        >
           <h3 class="text-[15px] leading-snug font-semibold">{matchTitle(j())}</h3>
-          <p class="mt-0.5 truncate text-xs text-muted" title={j().title}>
-            {j().title}
-          </p>
-        </div>
+          <Marquee text={j().title} class="mt-0.5 text-xs text-muted" />
+        </button>
         <ActionsMenu job={j()} onPick={() => setPicking("change")} onFiles={() => setFilesOpen(true)} onAct={act} />
       </div>
 
       <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-hover">
         <div
-          class="h-full rounded-full transition-[width] duration-500"
-          classList={{
+          class={["h-full rounded-full transition-[width] duration-500", {
             "bg-primary progress-stripes fx": is("downloading"),
             "bg-ok": is("linked", "review"),
             "bg-muted": is("error", "cancelled"),
-          }}
+          }]}
           style={{ width: `${pct()}%` }}
         />
       </div>
@@ -203,6 +228,32 @@ function MatchCertainty(props: { score?: number; label: Confidence; confirmed: b
   );
 }
 
+/** Opens the window right away: a popup blocker would stop one opened after waiting for the server. */
+async function openInLibrary(id: number) {
+  const win = window.open("", "_blank");
+  try {
+    const { url } = await api.openInLibrary(id);
+    if (win) win.location.href = url;
+    else window.open(url, "_blank", "noopener");
+  } catch (e) {
+    win?.close();
+    toast((e as Error).message, "error");
+  }
+}
+
+function Poster(props: { job: Job; class: string }) {
+  return (
+    <Show when={appearance.posters && props.job.match?.poster}>
+      <img
+        src={`https://image.tmdb.org/t/p/w154${props.job.match?.poster}`}
+        alt=""
+        loading="lazy"
+        class={`aspect-[2/3] shrink-0 rounded-md bg-hover object-cover ${props.class}`}
+      />
+    </Show>
+  );
+}
+
 function ActionsMenu(props: { job: Job; onPick: () => void; onFiles: () => void; onAct: (a: JobAction) => void }) {
   const j = () => props.job;
   let trigger!: HTMLButtonElement;
@@ -234,8 +285,13 @@ function ActionsMenu(props: { job: Job; onPick: () => void; onFiles: () => void;
             </MenuItem>
           </Show>
           <Show when={j().linked?.length}>
+            <MenuItem icon="external" onSelect={() => openInLibrary(j().id)} hint="Its page in your media server">
+              Open in {settings()?.labels.mediaserver ?? "the media server"}
+            </MenuItem>
+          </Show>
+          <Show when={j().linked?.length}>
             <MenuItem icon="library" danger onSelect={() => props.onAct("unlink")} hint="Deletes library files, keeps the download">
-              Remove from Jellyfin
+              Remove from library
             </MenuItem>
           </Show>
           <Show when={is("linked", "cancelled", "error")}>
@@ -253,8 +309,7 @@ function MenuItem(props: { icon: IconName; onSelect: () => void; hint: string; d
   return (
     <DropdownMenu.Item
       onSelect={props.onSelect}
-      class="flex cursor-pointer gap-2.5 rounded-lg px-2.5 py-2 outline-none data-[highlighted]:bg-hover"
-      classList={{ "text-danger": props.danger }}
+      class={["flex cursor-pointer gap-2.5 rounded-lg px-2.5 py-2 outline-none data-[highlighted]:bg-hover", { "text-danger": props.danger }]}
     >
       <Icon name={props.icon} class="mt-0.5 size-4 shrink-0" />
       <div>

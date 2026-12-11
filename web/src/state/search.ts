@@ -1,120 +1,107 @@
-// The search: every indexer is asked on its own, so fast ones show results right away, and a second query with
-// typos fixed (from /api/suggest) runs alongside. Results from both are merged and deduplicated.
-import { createSignal } from "solid-js";
-import { createStore } from "solid-js/store";
-import { api, type Indexer, type Release } from "../lib/api";
-import { FILTERS, type FilterState, SORTS, view } from "../lib/filters";
-import { fits, type Wanted, wanted } from "../lib/rank";
-import { describe } from "../lib/release";
+// The search runs on the server (magpie/plugins/search.py) and streams its events here: indexers, their status, result
+// rows already recognized and scored, and log lines. The browser only filters and sorts.
+import { createSignal, createStore } from "solid-js";
+import { api, type FilterDef, type Indexer, type Release, type Settings } from "../lib/api";
+import { type FilterState, SORTS, view } from "../lib/filters";
 import { settings } from "./settings";
 
 export type LogLine = { at: number; text: string; kind: "info" | "ok" | "error" };
-export type IndexerStatus = { count: number; error?: string; pending: number }; // pending: requests still out
+export type IndexerStatus = { count: number; error: string | null; pending: number }; // pending: requests still out
 
 export const [query, setQuery] = createSignal(""); // the search that ran, "" before the first one
 export const [results, setResults] = createSignal<Release[]>([]);
 export const [indexers, setIndexers] = createSignal<Indexer[]>([]);
-export const [status, setStatus] = createStore<Record<number, IndexerStatus>>({});
+export const [status, setStatus] = createStore<Record<string, IndexerStatus>>({});
+export const [filterDefs, setFilterDefs] = createSignal<FilterDef[]>([]);
 export const [filters, setFilters] = createStore<FilterState>({ sort: SORTS[0].key });
 export const [showOther, setShowOther] = createSignal(false);
-const [rankQuery, setRankQuery] = createSignal("");
-const [want, setWant] = createSignal<Wanted | null>(null);
-
-let searchId = 0;
-
+export const [wantLabel, setWantLabel] = createSignal(""); // "season 6" or "S06E03"
+/** The fixed spelling the search also ran with, and who fixed it (TMDB, fuzzy match, LLM). */
+export const [fixed, setFixed] = createSignal<{ query: string; title: string; by: string } | null>(null);
 const [busy, setBusy] = createSignal(false);
 /** What the current search did, step by step (Settings → Search → Search log). */
 export const [log, setLog] = createSignal<LogLine[]>([]);
-let started = 0;
-const note = (text: string, kind: LogLine["kind"] = "info") =>
-  setLog((lines) => [...lines, { at: Date.now() - started, text, kind }]);
 export const searching = busy;
-export const isOther = (r: Release) => !fits(r, want());
-export const otherCount = () => (want() ? results().filter(isOther).length : 0);
-export const wantLabel = () => {
-  const w = want();
-  if (!w) return "";
-  const pad = (n: number) => String(n).padStart(2, "0");
-  return w.episode == null ? `season ${w.season}` : `S${pad(w.season)}E${pad(w.episode)}`;
-};
+export const isOther = (r: Release) => !r.fits;
+export const otherCount = () => results().filter(isOther).length;
 
 /** What the results list shows: filtered, sorted, and without other seasons unless asked for. */
+/** Indexers picked in the toolbar: only their results show; none picked shows all. */
+export const [onlyFrom, setOnlyFrom] = createSignal<ReadonlySet<string>>(new Set());
+export const toggleIndexer = (id: string) =>
+  setOnlyFrom((s) => {
+    const next = new Set(s);
+    next.has(id) ? next.delete(id) : next.add(id);
+    return next;
+  });
+
 export const visible = () =>
   view(
-    results().filter((r) => showOther() || !isOther(r)),
+    results().filter((r) => (showOther() || r.fits) && (!onlyFrom().size || onlyFrom().has(r.via))),
+    filterDefs(),
     filters,
-    rankQuery(),
   );
 
-function dedupe(rows: Release[]) {
-  const seen = new Map<string, Release>();
-  for (const r of rows) {
-    const key = r.hash || r.title.toLowerCase() + r.size;
-    const kept = seen.get(key);
-    if (!kept || kept.seeders < r.seeders) seen.set(key, r);
-  }
-  return [...seen.values()];
+/** The server's filters, set to the defaults from Settings; again after saving, as a filter may have been turned off. */
+export async function loadFilters(saved = settings()) {
+  const defs = await api.filters();
+  setFilterDefs(defs);
+  setFilters((s) => {
+    for (const f of defs) s[f.key] = saved?.filters[f.key] ?? "";
+  });
 }
 
-export function applyDefaultFilters() {
-  for (const f of FILTERS) if (f.setting) setFilters(f.key, settings()?.filters[f.setting] ?? "");
+/** "Reload indexers": ask the backend now, for one just added there. */
+export async function reloadIndexers() {
+  setIndexers(await api.indexers(true));
 }
 
-export async function runSearch(text: string) {
-  const id = ++searchId;
-  const current = () => id === searchId;
+let source: EventSource | null = null;
+
+export function runSearch(text: string) {
+  source?.close();
   setQuery(text);
   setResults([]);
-  setRankQuery(text);
-  setWant(wanted(text));
   setShowOther(false);
-  setBusy(true);
-  started = Date.now();
+  setWantLabel("");
+  setFixed(null);
+  setOnlyFrom(new Set<string>());
   setLog([]);
-  note(`Searching for “${text}”`);
-  if (!indexers().length) setIndexers(await api.indexers().catch(() => []));
-  for (const ix of indexers()) setStatus(ix.id, { count: 0, error: undefined, pending: 0 });
-
-  const fetchFrom = async (q: string, ix: Indexer) => {
-    setStatus(ix.id, "pending", (n) => n + 1);
-    try {
-      const rows = (await api.search(q, ix.id)).map((r) => ({ ...r, d: describe(r.title) }));
-      if (!current()) return;
-      const before = results().length;
-      setResults((prev) => dedupe(prev.concat(rows)));
-      setStatus(ix.id, "count", (n) => n + rows.length);
-      const fresh = results().length - before;
-      note(`${ix.name} answered “${q}”: ${rows.length} results, ${fresh} new`, rows.length ? "ok" : "info");
-    } catch (e) {
-      if (!current()) return;
-      if (!status[ix.id].count) setStatus(ix.id, "error", (e as Error).message);
-      note(`${ix.name} failed: ${(e as Error).message}`, "error");
-    }
-    if (current()) setStatus(ix.id, "pending", (n) => n - 1);
+  setBusy(true);
+  const es = (source = new EventSource(api.searchUrl(text)));
+  const on = <T,>(event: string, fn: (data: T) => void) =>
+    es.addEventListener(event, (e) => fn(JSON.parse((e as MessageEvent).data)));
+  const end = () => {
+    es.close();
+    if (source === es) setBusy(false);
   };
-
-  note(`Asking ${indexers().map((ix) => ix.name).join(", ") || "no indexers"}`);
-  const raw = indexers().map((ix) => fetchFrom(text, ix));
-  // a typo finds nothing on the indexers, so also send the cleaned-up query
-  const fixed = api
-    .suggest(text)
-    .then((s) => {
-      if (!current()) return;
-      const best = s.matches.find((m) => m.id);
-      if (best) note(`Guessed the title: ${best.title}${best.year ? ` (${best.year})` : ""}`);
-      if (!s.query || s.query === text.toLowerCase().trim()) {
-        note("Spelling looks right, no second search");
-        return;
-      }
-      note(`Fixed the spelling: also searching “${s.query}”`);
-      setRankQuery(s.query);
-      return Promise.all(indexers().map((ix) => fetchFrom(s.query, ix)));
-    })
-    .catch(() => {});
-  await Promise.all(raw);
-  await fixed;
-  if (!current()) return;
-  setBusy(false);
-  const hidden = otherCount();
-  note(`Done: ${results().length} releases${hidden ? `, ${hidden} from other seasons hidden` : ""}`, "ok");
+  on<{ wanted: string }>("start", (d) => setWantLabel(d.wanted));
+  on<Indexer[]>("indexers", setIndexers);
+  on<{ id: string } & IndexerStatus>("status", ({ id, ...s }) =>
+    setStatus((st) => {
+      st[id] = s;
+    }),
+  );
+  on<Release[]>("rows", (rows) =>
+    setResults((prev) => {
+      const byKey = new Map(prev.map((r) => [r.key, r]));
+      for (const r of rows) byKey.set(r.key, r);
+      return [...byKey.values()];
+    }),
+  );
+  on<Record<string, [number, boolean]>>("scores", (scores) =>
+    setResults((prev) => prev.map((r) => (scores[r.key] ? { ...r, score: scores[r.key][0], fits: scores[r.key][1] } : r))),
+  );
+  on<{ query: string; title: string; by: string }>("fixed", setFixed);
+  on<LogLine>("log", (line) => setLog((lines) => [...lines, line]));
+  on("done", end);
+  on<{ error: string }>("fail", ({ error }) => {
+    setLog((lines) => [...lines, { at: 0, text: error, kind: "error" }]);
+    end();
+  });
+  es.onerror = () => {
+    if (source !== es || es.readyState === EventSource.CLOSED) return;
+    end();
+    api.jobs().catch(() => {}); // a 401 here shows the login page
+  };
 }

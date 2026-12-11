@@ -1,6 +1,5 @@
-// The server's JSON API and the shapes it returns (see server.py, jobs.py, naming.py, store.py).
+// The server's JSON API and the shapes it returns (see magpie/api/routes.py and magpie/models.py).
 import { createSignal } from "solid-js";
-import type { Description } from "./release";
 
 /** True once the API answered 401: the app then shows the login page (components/Login.tsx). */
 export const [loginNeeded, setLoginNeeded] = createSignal(false);
@@ -11,7 +10,26 @@ export type JobStatus = "downloading" | "review" | "linked" | "error" | "cancell
 export type Event = "review" | "stalled" | "failed" | "added";
 export type LinkPolicy = "confident" | "always" | "never";
 
+/** What the server's recognizers read from a release name; plugins may add more fields. */
+export type Meta = {
+  seasons?: number[];
+  episodes?: number[];
+  kind?: Kind;
+  name?: string;
+  year?: number | null;
+  scope?: string;
+  res?: string;
+  codec?: string;
+  hdr?: string;
+  source?: string;
+  audio?: string[];
+  subs?: string[];
+  group?: string;
+  [field: string]: unknown;
+};
+
 export type Release = {
+  key: string;
   title: string;
   size: number;
   seeders: number;
@@ -20,17 +38,63 @@ export type Release = {
   date: string | null;
   url: string;
   hash: string;
-  // guessit, from the server
-  seasons: number[];
-  episodes: number[];
-  kind: Kind;
-  name: string;
-  year: number | null;
-  // parsed in the browser (release.ts)
-  d: Description;
+  meta: Meta;
+  score: number; // "Best match"
+  fits: boolean; // covers the season/episode searched for
+  via: string; // the "source:indexer" id it came from
 };
 
-export type Indexer = { id: number; name: string };
+export type FilterDef = {
+  key: string;
+  label: string;
+  field: string;
+  choices: [value: string, label: string][];
+  always: string[]; // values that pass every choice ("MULTI" audio)
+  from_results: boolean;
+  words?: string[]; // a filter of your own: matches the release name
+  hide?: boolean; // ...and hides those that match (else only those stay)
+};
+
+export type PluginOption = {
+  key: string;
+  label: string;
+  default: unknown;
+  hint: string;
+  secret: boolean;
+  min: number | null;
+  max: number | null;
+  suggest: boolean; // values to pick from: api.suggestions
+  choices: [value: string, label: string][];
+  more: boolean; // rarely needed: under "More options"
+};
+
+export type PluginInfo = {
+  kind: string;
+  name: string;
+  label: string;
+  description: string;
+  switchable: boolean;
+  section: string;
+  connection: boolean; // edits wait for Save; has a Test button
+  options: PluginOption[];
+};
+
+export type PluginConfig = { enabled: boolean; secrets_set?: string[]; [option: string]: unknown };
+
+/** "source:indexer" ids; off and error only in the full list (Settings). */
+export type Indexer = { id: string; name: string; source: string; index?: number; off?: boolean; error?: string };
+
+export type Source = {
+  id: string; // "" for a new one: the server picks one from the name
+  type: string;
+  name: string;
+  enabled: boolean;
+  options: Record<string, unknown>;
+  disabled: number[];
+  secrets_set?: string[];
+};
+
+export type Draft = { plugin: string; values: Record<string, unknown> } | { source: Source };
 
 export type Title = {
   kind: Kind | "multi";
@@ -53,6 +117,7 @@ export type Match = {
   confidence: Confidence;
   score?: number; // 0–100; jobs from before the score existed lack it
   reasons: string[];
+  poster?: string | null; // TMDB image path
 };
 
 export type JobFile = {
@@ -91,11 +156,18 @@ export type Settings = {
   discord_webhook: string;
   notify: Record<Event, boolean>;
   stalled_hours: number;
+  indexer_minutes: number;
   public_url: string;
-  filters: { resolution: string; language: string };
+  filters: Record<string, string>;
   username: string;
   password: string;
   auth?: boolean;
+  use: { client: string; mediaserver: string };
+  sources: Source[];
+  cleanup: boolean;
+  custom_filters: { name: string; words: string[]; hide: boolean }[];
+  labels: { client: string; mediaserver: string };
+  plugins: Record<string, PluginConfig>; // "kind.name"
 };
 
 export type JobAction = "confirm" | "cancel" | "remove" | "unlink";
@@ -119,11 +191,18 @@ export const api = {
   login: (username: string, password: string) => call<object>("/api/login", { username, password }),
   logout: () => call<object>("/api/logout", {}),
   version: () => call<{ version: string }>("/api/version"),
-  indexers: () => call<Indexer[]>("/api/indexers"),
-  search: (query: string, indexer: number) => call<Omit<Release, "d">[]>(`/api/search?q=${q(query)}&indexer=${indexer}`),
+  indexers: (refresh = false) => call<Indexer[]>(`/api/indexers${refresh ? "?refresh=1" : ""}`),
+  searchUrl: (query: string) => `/api/search?q=${q(query)}`, // an event stream, see state/search.ts
+  filters: () => call<FilterDef[]>("/api/filters"),
+  plugins: () => call<PluginInfo[]>("/api/plugins"),
+  allIndexers: () => call<Indexer[]>("/api/indexers?all=1"),
+  // target: a plugin "kind.name" with its unsaved option values, or an unsaved indexer source
+  suggestions: (target: Draft, option: string) => call<string[]>("/api/settings/suggestions", { ...target, option }),
+  test: (target: Draft) => call<{ text: string }>("/api/settings/test", target),
   suggest: (query: string) => call<Suggestion>(`/api/suggest?q=${q(query)}`),
   jobs: () => call<Job[]>("/api/jobs"),
   addJob: (r: Release) => call<{ id: number }>("/api/jobs", { title: r.title, url: r.url, size: r.size, indexer: r.indexer }),
+  openInLibrary: (id: number) => call<{ url: string }>(`/api/jobs/open?id=${id}`),
   jobAction: (id: number, action: JobAction) => call<object>(`/api/jobs/${id}/${action}`, {}),
   pickTitle: (id: number, kind: Kind, tmdbId: number) => call<object>(`/api/jobs/${id}/match`, { kind, id: tmdbId }),
   fixFiles: (id: number, files: FileFix[]) => call<object>(`/api/jobs/${id}/match`, { files }),

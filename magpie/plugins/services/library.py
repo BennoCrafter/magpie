@@ -1,0 +1,117 @@
+"""Where files go and which files count, as settings: the library folders, what a real video is, and how sure a
+TMDB match must be to link on its own."""
+
+import os
+from pathlib import Path
+
+from magpie import plugins
+from magpie.plugins.core import Option, register
+from magpie.plugins.services.base import Service
+
+
+@register
+class LibraryConfig(Service):
+    name = "library"
+    label = "Folders"
+    description = "magpie hardlinks finished files from the downloads folder into the library, so they take no extra space and stay after the download is deleted."
+    section = "downloads"
+    options = (
+        Option(
+            "downloads",
+            "Downloads folder",
+            "/media/downloads",
+            "Where the download client's files are, as magpie sees them (inside magpie's container: /media/downloads "
+            "in the default compose.yml). Must be on the same disk as the library, or hardlinks fail.",
+            env="DOWNLOADS",
+        ),
+        Option(
+            "library",
+            "Library folder",
+            "/media/library",
+            "The media server's library as magpie sees it; magpie puts shows/ and movies/ in here.",
+            env="LIBRARY",
+        ),
+    )
+
+    def check(self, config: dict) -> None:
+        downloads, library = Path(config["downloads"]), Path(config["library"])
+        for label, path in (("Downloads folder", downloads), ("Library folder", library)):
+            if not path.is_dir():
+                raise ValueError(f"{label} {path} doesn't exist")
+            if not os.access(path, os.W_OK):
+                raise ValueError(f"{label} {path} isn't writable")
+        if downloads.stat().st_dev != library.stat().st_dev:
+            raise ValueError("Downloads and library are on different disks: hardlinks can't cross them")
+
+
+@register
+class VideoRules(Service):
+    name = "video"
+    label = "What counts as a video"
+    description = "Which files of a torrent go to the library. Samples, trailers and extras stay out."
+    section = "downloads"
+    options = (
+        Option(
+            "min_video_mb",
+            "Smallest real video (MB)",
+            50,
+            "Smaller videos are samples or trailers and are skipped.",
+            min=0,
+        ),
+        Option(
+            "video",
+            "Video extensions",
+            [".mkv", ".mp4", ".avi", ".m4v", ".mov", ".ts", ".wmv", ".webm"],
+            more=True,
+        ),
+        Option(
+            "subtitles",
+            "Subtitle extensions",
+            [".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt"],
+            "Subtitles go next to their episode, keeping their language (.deu.forced.srt).",
+            more=True,
+        ),
+        Option(
+            "extra_dirs",
+            "Extras folders",
+            ["sample", "samples", "extras", "featurettes", "behind the scenes", "deleted scenes", "trailers"],
+            "Videos in folders with these names are skipped.",
+            more=True,
+        ),
+    )
+
+
+@register
+class Confidence(Service):
+    name = "confidence"
+    label = "How sure a match must be"
+    description = 'Each download gets a 0–100 score for how well its name matches the TMDB title. With "Add if the match is confident" (General), only high-confidence ones link on their own.'
+    section = "matching"
+    options = (
+        Option(
+            "high",
+            "Sure match from",
+            85,
+            'A score from here on is "high": an exact title with a year is 98.',
+            min=0,
+            max=100,
+        ),
+        Option("medium", "Likely match from", 60, 'From here on "medium"; below is "low".', min=0, max=100),
+    )
+
+
+def lib(key: str):
+    """A setting of the library folders, what counts as a video, or the confidence levels."""
+    for name in ("library", "video", "confidence"):
+        cls = plugins.registry()["service"][name]
+        if any(o.key == key for o in cls.options):
+            return plugins.get("service", name).opt(key)
+    raise KeyError(key)
+
+
+def video_exts() -> set[str]:
+    return {e.lower() for e in lib("video")}
+
+
+def sub_exts() -> set[str]:
+    return {e.lower() for e in lib("subtitles")}

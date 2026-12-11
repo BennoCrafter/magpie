@@ -1,6 +1,6 @@
 // namespace import: Kobalte's Dialog and AlertDialog share one root object, so Dialog.Content can turn into an alert dialog
 import * as Dialog from "@kobalte/core/dialog";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 import { Icon } from "./Icon";
 
 /** A centred dialog, or a sheet sliding in from the right with side="right". */

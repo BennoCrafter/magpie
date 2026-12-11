@@ -1,5 +1,5 @@
 // The end-to-end test (e2e/): a second dev magpie (dev/dev.sh) on its own ports and a fresh temp folder, so your
-// own dev session and dev/data stay untouched. Search is real (your Prowlarr and TMDB), qBittorrent is the fake one.
+// own dev session and dev/data stay untouched. Search is real (your Prowlarr and TMDB), downloads go to the demo client.
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -21,7 +21,7 @@ export default defineConfig({
   webServer: {
     command: "../dev/dev.sh",
     url: `http://localhost:${UI_PORT}`,
-    env: { DEV_DIR, UI_PORT: String(UI_PORT), PORT: "8100", FAKE_QBIT_PORT: "8191" },
+    env: { DEV_DIR, UI_PORT: String(UI_PORT), PORT: "8100" },
     timeout: 60_000,
   },
 });

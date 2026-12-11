@@ -1,8 +1,8 @@
-import { render } from "solid-js/web";
+import { render } from "@solidjs/web";
 import { App } from "./components/App";
 import { applyAppearance } from "./lib/appearance";
 import { loadJobs } from "./state/jobs";
-import { applyDefaultFilters } from "./state/search";
+import { loadFilters } from "./state/search";
 import { loadSettings } from "./state/settings";
 import "./styles.css";
 
@@ -12,7 +12,7 @@ render(() => {
 }, document.getElementById("app") as HTMLElement);
 
 loadSettings()
-  .then(applyDefaultFilters)
+  .then(() => loadFilters())
   .catch(() => {});
 loadJobs();
 setInterval(loadJobs, 2000);

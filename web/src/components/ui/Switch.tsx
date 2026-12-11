@@ -1,5 +1,5 @@
 import { Switch as K } from "@kobalte/core/switch";
-import type { JSX } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 export function Switch(props: { checked: boolean; onChange: (checked: boolean) => void; children: JSX.Element; hint?: string }) {
   return (

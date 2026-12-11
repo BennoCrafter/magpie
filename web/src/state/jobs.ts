@@ -1,7 +1,6 @@
 // Download jobs, polled every 2 s. reconcile() keeps unchanged jobs and files as the same objects, so the UI only
 // redraws what changed and inputs being edited keep their focus and value.
-import { createSignal } from "solid-js";
-import { createStore, reconcile } from "solid-js/store";
+import { createSignal, createStore, reconcile } from "solid-js";
 import { api, type Job } from "../lib/api";
 
 export const [jobs, setJobs] = createStore<Job[]>([]);
@@ -19,7 +18,9 @@ export async function loadJobs() {
     const next = await api.jobs();
     if (seen) for (const j of next) if (j.status === "linked" && seen.get(j.id) !== "linked") landedListeners.forEach((fn) => fn(j));
     seen = new Map(next.map((j) => [j.id, j.status]));
-    setJobs(reconcile(next, { key: "id" }));
+    setJobs((s) => {
+      reconcile(next, "id")(s);
+    });
   } catch {
     // server restarting or offline: keep showing the last list
   }

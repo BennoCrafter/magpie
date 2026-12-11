@@ -1,63 +1,41 @@
-// Result filters and sort orders as tables: the toolbar is drawn from them and view() applies them.
-// A filter's value "" means "Any". `setting` names its default in Settings → Search.
-import type { Release } from "./api";
-import { rank } from "./rank";
+// Sort orders, and the server's filters (GET /api/filters) applied to the rows the search streamed.
+// A filter's value "" means "Any".
+import type { FilterDef, Release } from "./api";
 
 export type Option = [value: string, label: string];
 export type FilterState = Record<string, string>;
 
-type Filter = {
-  key: string;
-  label: string;
-  setting?: "resolution" | "language";
-  options: (rows: Release[], selected: string) => Option[];
-  test: (r: Release, value: string) => boolean;
-};
-
 const ANY: Option = ["", "Any"];
 
-export const FILTERS: Filter[] = [
-  {
-    key: "res",
-    label: "Quality",
-    setting: "resolution",
-    options: () => [ANY, ["2160p", "4K"], ["1080p", "1080p"], ["720p", "720p"]],
-    test: (r, v) => r.d.res === v,
-  },
-  {
-    key: "lang",
-    label: "Audio",
-    setting: "language",
-    // languages found in the current results, plus the selected one so it never disappears
-    options: (rows, v) => {
-      const found = new Set([v, ...rows.flatMap((r) => r.d.audio)]);
-      const shown = [...found].filter((l) => l && (l !== "MULTI" || l === v)).sort();
-      return [ANY, ...shown.map((l): Option => [l, l])];
-    },
-    test: (r, v) => r.d.audio.includes(v) || r.d.audio.includes("MULTI"),
-  },
-  {
-    key: "codec",
-    label: "Codec",
-    options: () => [ANY, ["x265", "x265"], ["x264", "x264"]],
-    test: (r, v) => r.d.codec === v,
-  },
-];
-
-type Sort = { key: string; label: string; sort?: (rows: Release[], query: string) => Release[]; by?: (r: Release) => number };
-
-export const SORTS: Sort[] = [
-  { key: "relevance", label: "Best match", sort: (rows, query) => rank(query, rows) },
+export const SORTS: { key: string; label: string; by: (r: Release) => number }[] = [
+  { key: "relevance", label: "Best match", by: (r) => r.score },
   { key: "seeders", label: "Seeders", by: (r) => r.seeders },
   { key: "size", label: "Size", by: (r) => r.size },
   { key: "newest", label: "Newest", by: (r) => Date.parse(r.date || "") || 0 },
 ];
 
-/** state: { [filter key]: value, sort: sort key } */
-export function view(rows: Release[], state: FilterState, query: string) {
-  const kept = rows.filter((r) => FILTERS.every((f) => !state[f.key] || f.test(r, state[f.key])));
-  const s = SORTS.find((s) => s.key === state.sort) || SORTS[0];
-  if (s.sort) return s.sort(kept, query);
-  const by = s.by as (r: Release) => number;
+const plain = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+
+export function passes(r: Release, f: FilterDef, value: string) {
+  if (f.words) {
+    // "web rip" matches "WEB.Rip" and "web-rip" too
+    const name = ` ${plain(r.title)} `;
+    const hit = f.words.some((w) => name.includes(` ${plain(w)} `));
+    return f.hide ? !hit : hit;
+  }
+  const v = r.meta[f.field];
+  return Array.isArray(v) ? v.includes(value) || f.always.some((a) => v.includes(a)) : v === value || f.always.includes(v as string);
+}
+
+/** A filter's choices; from_results ones only offer what the results have, plus the selected one so it never disappears. */
+export function options(f: FilterDef, rows: Release[], selected: string): Option[] {
+  if (!f.from_results) return [ANY, ...f.choices];
+  const found = new Set([selected, ...rows.flatMap((r) => [r.meta[f.field]].flat() as string[])]);
+  return [ANY, ...[...found].filter((v) => v && !f.always.includes(v)).sort().map((v): Option => [v, v])];
+}
+
+export function view(rows: Release[], defs: FilterDef[], state: FilterState) {
+  const kept = rows.filter((r) => defs.every((f) => !state[f.key] || passes(r, f, state[f.key])));
+  const by = (SORTS.find((s) => s.key === state.sort) || SORTS[0]).by;
   return kept.sort((a, b) => by(b) - by(a));
 }

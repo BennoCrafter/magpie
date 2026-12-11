@@ -2,7 +2,7 @@
 // Plain boxes that stack, pause while hovered and can be swiped away.
 import { Toast, toaster } from "@kobalte/core/toast";
 import { Show } from "solid-js";
-import { Portal } from "solid-js/web";
+import { Portal } from "@solidjs/web";
 import { Icon, type IconName } from "./Icon";
 
 type Kind = "ok" | "error" | "info";

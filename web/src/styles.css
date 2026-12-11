@@ -329,3 +329,15 @@ body::after {
   translate: 0 0;
   transition: translate 0.2s ease-out;
 }
+
+/* ui/Marquee: hold, slide through once, jump back (the repeat makes the jump invisible) */
+@keyframes marquee {
+  0%, 30% { transform: translateX(0); }
+  100% { transform: translateX(var(--shift)); }
+}
+.marquee {
+  animation: marquee var(--duration) linear infinite;
+}
+.marquee-mask {
+  mask-image: linear-gradient(to right, black calc(100% - 24px), transparent);
+}

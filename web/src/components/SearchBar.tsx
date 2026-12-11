@@ -1,5 +1,5 @@
 // The search box with title suggestions from TMDB (typo-tolerant via the server) while typing.
-import { createSignal, For, onCleanup, onMount, Show } from "solid-js";
+import { createSignal, For, onCleanup, onSettled, Show } from "solid-js";
 import { api, type Title } from "../lib/api";
 import { Icon } from "./ui/Icon";
 
@@ -72,7 +72,7 @@ export function SearchBar(props: { value: string; onSubmit: (text: string) => vo
       input.select();
     }
   };
-  onMount(() => {
+  onSettled(() => {
     input.value = props.value;
     document.addEventListener("click", outside);
     document.addEventListener("keydown", shortcut);
@@ -100,7 +100,7 @@ export function SearchBar(props: { value: string; onSubmit: (text: string) => vo
         aria-label="Search"
         autofocus
         role="combobox"
-        aria-expanded={open()}
+        aria-expanded={open() ? "true" : "false"}
         aria-controls="suggestions"
         onInput={onInput}
         onKeyDown={onKeyDown}
@@ -118,7 +118,7 @@ export function SearchBar(props: { value: string; onSubmit: (text: string) => vo
               <button
                 type="button"
                 role="option"
-                aria-selected={i() === selected()}
+                aria-selected={i() === selected() ? "true" : "false"}
                 onClick={() => submit(s.fill)}
                 class="flex w-full cursor-pointer items-center gap-3 rounded-lg px-2.5 py-2 text-left text-sm hover:bg-hover aria-selected:bg-hover"
               >

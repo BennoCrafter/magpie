@@ -20,6 +20,7 @@ export function Select(props: {
       optionValue="value"
       optionTextValue="label"
       value={selected()}
+      placeholder={selected()?.label} // Kobalte shows no value for an option whose value is "" ("Any")
       onChange={(o) => o && props.onChange(o.value)}
       gutter={6}
       itemComponent={(item) => (
@@ -35,7 +36,7 @@ export function Select(props: {
       )}
     >
       {props.label && <K.Label class="mb-1.5 block text-[13px] text-muted">{props.label}</K.Label>}
-      <K.Trigger ref={trigger} class="flex w-full items-center justify-between gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-left text-sm hover:border-muted data-[expanded]:border-primary">
+      <K.Trigger ref={trigger} class="flex w-full cursor-pointer items-center justify-between gap-2 rounded-lg border border-line bg-panel px-3 py-2 text-left text-sm hover:border-muted data-[expanded]:border-primary">
         <K.Value<SelectOption>>{(state) => state.selectedOption()?.label}</K.Value>
         <K.Icon>
           <Icon name="chevron" class="size-4 text-muted" />

@@ -24,7 +24,7 @@ const SWATCHES: Record<keyof Palette, string[]> = {
 const COLOR_LABELS: Record<keyof Palette, string> = { bg: "Background", primary: "Primary", secondary: "Secondary" };
 
 export function AppearancePanel() {
-  const setColor = (key: keyof Palette, value: string) => setAppearance("colors", tone(), key, value);
+  const setColor = (key: keyof Palette, value: string) => setAppearance((s) => { s.colors[tone()][key] = value; });
   const customised = () => Object.keys(appearance.colors[tone()]).length > 0;
 
   return (
@@ -37,7 +37,7 @@ export function AppearancePanel() {
             ["dark", "Dark"],
           ]}
           value={appearance.mode}
-          onChange={(v) => setAppearance("mode", v as typeof appearance.mode)}
+          onChange={(v) => setAppearance((s) => { s.mode = v as typeof appearance.mode; })}
         />
       </Section>
 
@@ -52,7 +52,7 @@ export function AppearancePanel() {
                     <button
                       type="button"
                       aria-label={c}
-                      aria-pressed={palette()[key] === c}
+                      aria-pressed={palette()[key] === c ? "true" : "false"}
                       onClick={() => setColor(key, c)}
                       class="size-6 cursor-pointer rounded-full border border-line transition-transform hover:scale-110 aria-pressed:ring-2 aria-pressed:ring-primary aria-pressed:ring-offset-2 aria-pressed:ring-offset-panel"
                       style={{ background: c }}
@@ -72,7 +72,7 @@ export function AppearancePanel() {
             )}
           </For>
           <Show when={customised()}>
-            <Button size="sm" variant="ghost" onClick={() => setAppearance("colors", tone(), {})}>
+            <Button size="sm" variant="ghost" onClick={() => setAppearance((s) => { s.colors[tone()] = {}; })}>
               Reset {tone()} colours
             </Button>
           </Show>
@@ -87,19 +87,19 @@ export function AppearancePanel() {
             ["radial", "Glow"],
           ]}
           value={appearance.background}
-          onChange={(v) => setAppearance("background", v as typeof appearance.background)}
+          onChange={(v) => setAppearance((s) => { s.background = v as typeof appearance.background; })}
         />
         <div class="mt-3 space-y-1">
           <Show when={appearance.background === "linear"}>
-            <Slider label="Angle" min={0} max={360} step={5} value={appearance.angle} onChange={(v) => setAppearance("angle", v)} format={(v) => `${v}°`} />
+            <Slider label="Angle" min={0} max={360} step={5} value={appearance.angle} onChange={(v) => setAppearance((s) => { s.angle = v; })} format={(v) => `${v}°`} />
           </Show>
-          <Slider label="Grain" min={0} max={100} value={appearance.noise} onChange={(v) => setAppearance("noise", v)} format={(v) => (v ? `${v}%` : "off")} />
+          <Slider label="Grain" min={0} max={100} value={appearance.noise} onChange={(v) => setAppearance((s) => { s.noise = v; })} format={(v) => (v ? `${v}%` : "off")} />
           <Show when={appearance.background !== "solid"}>
-            <Switch checked={appearance.drift} onChange={(v) => setAppearance("drift", v)} hint="Very slow; stops when motion is reduced.">
+            <Switch checked={appearance.drift} onChange={(v) => setAppearance((s) => { s.drift = v; })} hint="Very slow; stops when motion is reduced.">
               Drifting gradient
             </Switch>
           </Show>
-          <Switch checked={appearance.glass} onChange={(v) => setAppearance("glass", v)} hint="Panels let the background shine through.">
+          <Switch checked={appearance.glass} onChange={(v) => setAppearance((s) => { s.glass = v; })} hint="Panels let the background shine through.">
             Glass panels
           </Switch>
         </div>
@@ -113,7 +113,7 @@ export function AppearancePanel() {
             ["mono", "Mono"],
           ]}
           value={appearance.font}
-          onChange={(v) => setAppearance("font", v as typeof appearance.font)}
+          onChange={(v) => setAppearance((s) => { s.font = v as typeof appearance.font; })}
         />
       </Section>
 
@@ -126,14 +126,17 @@ export function AppearancePanel() {
             ["off", "Off"],
           ]}
           value={appearance.motion}
-          onChange={(v) => setAppearance("motion", v as typeof appearance.motion)}
+          onChange={(v) => setAppearance((s) => { s.motion = v as typeof appearance.motion; })}
         />
         <div class="mt-2">
-          <Switch checked={appearance.magpie} onChange={(v) => setAppearance("magpie", v)} hint="On the start screen. Try clicking it.">
+          <Switch checked={appearance.magpie} onChange={(v) => setAppearance((s) => { s.magpie = v; })} hint="On the start screen. Try clicking it.">
             Idle magpie
           </Switch>
-          <Switch checked={appearance.celebrate} onChange={(v) => setAppearance("celebrate", v)} hint="Confetti when something lands in Jellyfin.">
+          <Switch checked={appearance.celebrate} onChange={(v) => setAppearance((s) => { s.celebrate = v; })} hint="Confetti when something lands in the library.">
             Celebrations
+          </Switch>
+          <Switch checked={appearance.posters} onChange={(v) => setAppearance((s) => { s.posters = v; })} hint="The movie or show poster from TMDB next to each download.">
+            Posters on downloads
           </Switch>
         </div>
       </Section>
@@ -144,8 +147,8 @@ export function AppearancePanel() {
             {(l) => (
               <button
                 type="button"
-                aria-pressed={appearance.layout === l.value}
-                onClick={() => setAppearance("layout", l.value)}
+                aria-pressed={appearance.layout === l.value ? "true" : "false"}
+                onClick={() => setAppearance((s) => { s.layout = l.value; })}
                 class="cursor-pointer rounded-xl border border-line p-2 text-left transition-colors hover:border-muted aria-pressed:border-primary aria-pressed:bg-primary-soft"
               >
                 <LayoutPreview layout={l.value} />
@@ -198,8 +201,7 @@ function LayoutPreview(props: { layout: Layout }) {
         </div>
         <Show when={props.layout === "column" || props.layout === "drawer"}>
           <div
-            class="flex w-[34%] flex-col gap-1 rounded-sm border-l border-line bg-panel p-1"
-            classList={{ "absolute top-0 right-0 bottom-0 shadow-card": props.layout === "drawer" }}
+            class={["flex w-[34%] flex-col gap-1 rounded-sm border-l border-line bg-panel p-1", { "absolute top-0 right-0 bottom-0 shadow-card": props.layout === "drawer" }]}
           >
             <div class={`h-2.5 ${job}`} />
             <div class={`h-2.5 ${job}`} />

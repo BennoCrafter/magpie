@@ -1,5 +1,5 @@
 // Logo and version, the Search/Downloads tabs (tabs layout), the Downloads button with its progress ring, Settings.
-import { createResource, Show } from "solid-js";
+import { createSignal, onSettled, Show } from "solid-js";
 import { api } from "../lib/api";
 import { activeCount, reviewCount } from "../state/jobs";
 import { Icon } from "./ui/Icon";
@@ -11,7 +11,10 @@ export function Header(props: {
   onDownloads?: () => void;
   onSettings: () => void;
 }) {
-  const [version] = createResource(() => api.version().then((v) => v.version).catch(() => ""));
+  const [version, setVersion] = createSignal("");
+  onSettled(() => {
+    api.version().then((v) => setVersion(v.version), () => {});
+  });
   return (
     <div class="flex items-center gap-3">
       <a href="/" class="flex items-center gap-2.5 text-fg no-underline">
@@ -42,18 +45,6 @@ export function Header(props: {
         )}
       </Show>
       <span class="flex-1" />
-      <Show when={props.onDownloads}>
-        <button
-          type="button"
-          data-downloads-target
-          onClick={props.onDownloads}
-          class="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-[13px] hover:border-muted"
-        >
-          <Icon name="download" class="size-[15px]" />
-          Downloads
-          <Badges />
-        </button>
-      </Show>
       <button
         type="button"
         onClick={props.onSettings}
@@ -63,6 +54,18 @@ export function Header(props: {
         <Icon name="settings" class="size-[15px]" />
         <span class="max-sm:hidden">Settings</span>
       </button>
+      <Show when={props.onDownloads}>
+        <button
+          type="button"
+          data-downloads-target
+          onClick={() => props.onDownloads?.()}
+          class="inline-flex cursor-pointer items-center gap-2 rounded-lg border border-line bg-panel px-2.5 py-1.5 text-[13px] hover:border-muted"
+        >
+          <Icon name="download" class="size-[15px]" />
+          Downloads
+          <Badges />
+        </button>
+      </Show>
     </div>
   );
 }
@@ -71,7 +74,7 @@ function TabButton(props: { active: boolean; onClick: () => void; target?: boole
   return (
     <button
       type="button"
-      aria-pressed={props.active}
+      aria-pressed={props.active ? "true" : "false"}
       data-downloads-target={props.target ? "" : undefined}
       onClick={props.onClick}
       class="inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-1 text-[13px] text-muted transition-colors hover:text-fg aria-pressed:bg-panel aria-pressed:font-semibold aria-pressed:text-fg aria-pressed:shadow-sm"

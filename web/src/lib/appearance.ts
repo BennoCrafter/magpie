@@ -1,7 +1,7 @@
 // How magpie looks, chosen per browser in Settings → Appearance and kept in localStorage.
 // applyAppearance() mirrors it onto <html> as CSS variables and data-* attributes that styles.css reads.
 import { createEffect, createSignal } from "solid-js";
-import { createStore } from "solid-js/store";
+import { createStore } from "solid-js";
 
 export type Mode = "system" | "light" | "dark";
 export type Tone = "light" | "dark";
@@ -20,7 +20,9 @@ export type Appearance = {
   font: "system" | "rounded" | "mono";
   motion: Motion;
   magpie: boolean; // the idle magpie on the start screen
-  celebrate: boolean; // confetti when something lands in Jellyfin
+  celebrate: boolean; // confetti when something lands in the library
+  posters: boolean; // TMDB posters on downloads
+  sideWidth: number; // px of the downloads column (column layout), dragged by its edge
   searchLog: boolean; // a live log under the search of what each step fetched
   layout: Layout;
 };
@@ -42,6 +44,8 @@ export const DEFAULTS: Appearance = {
   motion: "system",
   magpie: true,
   celebrate: true,
+  posters: true,
+  sideWidth: 420,
   searchLog: false,
   layout: "drawer",
 };
@@ -84,9 +88,9 @@ export function luminance(hex: string) {
 }
 
 export function applyAppearance() {
-  createEffect(() => {
+  // the JSON round trip reads every field, so any change re-applies
+  createEffect(() => ({ p: palette(), m: motion(), a: JSON.parse(JSON.stringify(appearance)) as Appearance }), ({ p, m, a }) => {
     const root = document.documentElement;
-    const p = palette();
     // text follows the background actually chosen, so a custom colour can't make the page unreadable
     root.dataset.tone = luminance(p.bg) < 0.3 ? "dark" : "light";
     root.style.setProperty("--bg", p.bg);
@@ -95,15 +99,15 @@ export function applyAppearance() {
     root.style.setProperty("--primary", p.primary);
     root.style.setProperty("--secondary", p.secondary);
     root.style.setProperty("--on-primary", luminance(p.primary) > 0.45 ? "#111113" : "#ffffff");
-    root.style.setProperty("--angle", `${appearance.angle}deg`);
-    root.style.setProperty("--noise", String(appearance.noise / 100));
-    root.dataset.background = appearance.background;
-    root.dataset.font = appearance.font;
-    root.dataset.motion = motion();
-    root.toggleAttribute("data-drift", appearance.drift);
-    root.toggleAttribute("data-glass", appearance.glass);
+    root.style.setProperty("--angle", `${a.angle}deg`);
+    root.style.setProperty("--noise", String(a.noise / 100));
+    root.dataset.background = a.background;
+    root.dataset.font = a.font;
+    root.dataset.motion = m;
+    root.toggleAttribute("data-drift", a.drift);
+    root.toggleAttribute("data-glass", a.glass);
     try {
-      const changed = Object.entries(appearance).filter(
+      const changed = Object.entries(a).filter(
         ([k, v]) => JSON.stringify(v) !== JSON.stringify(DEFAULTS[k as keyof Appearance]),
       );
       localStorage.setItem(KEY, JSON.stringify(Object.fromEntries(changed)));

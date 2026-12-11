@@ -6,3 +6,7 @@ exclude = ["venv", "web"]
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "UP", "B"]
 ignore = ["E501"]  # the formatter wraps code; long docstrings and prompts stay on one line
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".", "tests"]

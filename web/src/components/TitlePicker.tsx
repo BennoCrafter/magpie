@@ -28,9 +28,12 @@ export function TitlePicker(props: {
     }, 250);
   };
 
-  createEffect(() => {
-    if (props.open) search(props.initial);
-  });
+  createEffect(
+    () => props.open && props.initial,
+    (initial) => {
+      if (initial !== false) search(initial);
+    },
+  );
 
   const isCurrent = (m: Title) => m.id === props.current?.id && m.kind === props.current?.kind;
   const pick = (m: Title) => {
@@ -61,8 +64,7 @@ export function TitlePicker(props: {
               <li>
                 <button
                   type="button"
-                  class="flex w-full cursor-pointer items-center gap-3 rounded-lg p-2 text-left hover:bg-hover"
-                  classList={{ "bg-primary-soft": isCurrent(m) }}
+                  class={["flex w-full cursor-pointer items-center gap-3 rounded-lg p-2 text-left hover:bg-hover", { "bg-primary-soft": isCurrent(m) }]}
                   onClick={() => pick(m)}
                 >
                   <Poster path={m.poster} class="h-14 w-10" />

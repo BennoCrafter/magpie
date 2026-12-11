@@ -1,0 +1,90 @@
+"""TMDB: title search and season counts, cached for an hour."""
+
+import time
+import urllib.parse
+from typing import Any
+
+from magpie import plugins
+from magpie.net import request
+from magpie.plugins.core import Option, register
+from magpie.plugins.services.base import Service
+
+_cache = {}
+
+
+@register
+class Tmdb(Service):
+    name = "tmdb"
+    label = "TMDB"
+    description = (
+        "The movie database magpie checks every download against, for the right title, year and season count."
+    )
+    section = "matching"
+    connection = True
+    options = (
+        Option(
+            "key",
+            "API key",
+            "",
+            "Free at themoviedb.org → Settings → API. Without it, downloads can't be identified.",
+            env="TMDB_KEY",
+            secret=True,
+        ),
+        Option(
+            "cache_minutes",
+            "Remember answers (min)",
+            60,
+            "TMDB answers are kept this long to save requests.",
+            min=0,
+            more=True,
+        ),
+    )
+
+    def test(self) -> str:
+        get("configuration", key=self.opt("key"))
+        return "TMDB answered: the key works"
+
+
+def get(path: str, key: str | None = None, **params: object) -> Any:
+    tmdb = plugins.get("service", "tmdb")
+    if not (key := key or tmdb.opt("key")):
+        raise RuntimeError("no TMDB API key: Settings → Advanced → TMDB")
+    url = f"https://api.themoviedb.org/3/{path}?" + urllib.parse.urlencode({"api_key": key, **params})
+    hit = _cache.get(url)
+    if hit and hit[0] > time.time():
+        return hit[1]
+    data = request(url, timeout=15)
+    _cache[url] = (time.time() + tmdb.opt("cache_minutes") * 60, data)
+    return data
+
+
+def _title(r: dict, kind: str) -> dict:
+    date = r.get("first_air_date") or r.get("release_date") or ""
+    return {
+        "kind": kind,
+        "id": r["id"],
+        "title": r.get("name") or r.get("title"),
+        "original": r.get("original_name") or r.get("original_title") or "",
+        "year": int(date[:4]) if date[:4].isdigit() else None,
+        "popularity": r.get("popularity") or 0,
+        "poster": r.get("poster_path"),
+    }
+
+
+def search(kind: str, query: str, year: int | None = None) -> list[dict]:
+    """kind: tv, movie or multi. Results as {kind, id, title, original, year, popularity, poster}."""
+    params = {"query": query}
+    if year:
+        params["first_air_date_year" if kind == "tv" else "year"] = year
+    results = get(f"search/{kind}", **params).get("results", [])
+    return [
+        _title(r, r.get("media_type", kind)) for r in results if r.get("media_type", kind) in ("tv", "movie")
+    ]
+
+
+def details(kind: str, tmdb_id: int) -> dict:
+    return _title(get(f"{kind}/{tmdb_id}"), kind)
+
+
+def seasons(tv_id: int) -> int:
+    return get(f"tv/{tv_id}").get("number_of_seasons") or 0

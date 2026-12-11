@@ -14,8 +14,7 @@ function FileProgress(props: { value: number }) {
     <div class="mt-1 flex items-center gap-2">
       <div class="h-1 flex-1 overflow-hidden rounded-full bg-hover">
         <div
-          class="h-full rounded-full transition-[width] duration-500"
-          classList={{ "bg-primary": props.value < 1, "bg-ok": props.value >= 1 }}
+          class={["h-full rounded-full transition-[width] duration-500", { "bg-primary": props.value < 1, "bg-ok": props.value >= 1 }]}
           style={{ width: `${Math.round(props.value * 100)}%` }}
         />
       </div>
@@ -68,7 +67,7 @@ export function FilesTable(props: {
       <button
         type="button"
         class="flex cursor-pointer items-center gap-1.5 text-xs text-muted hover:text-fg"
-        aria-expanded={open()}
+        aria-expanded={open() ? "true" : "false"}
         onClick={() => props.onOpenChange(!open())}
       >
         <Icon name="chevron" class={`size-3.5 transition-transform ${open() ? "" : "-rotate-90"}`} />
@@ -84,7 +83,7 @@ export function FilesTable(props: {
           <For each={rows()}>
             {(f) => (
               <li class="flex items-start gap-3 rounded-lg px-2 py-1.5 hover:bg-hover">
-                <div class="min-w-0 flex-1 text-xs" classList={{ "text-muted": !!f.skip }}>
+                <div class={["min-w-0 flex-1 text-xs", { "text-muted": !!f.skip }]}>
                   <div class="truncate font-medium" title={f.name}>
                     {f.name.split("/").pop()}
                   </div>

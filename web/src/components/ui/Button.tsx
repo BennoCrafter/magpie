@@ -1,4 +1,5 @@
-import { type JSX, splitProps } from "solid-js";
+import { omit } from "solid-js";
+import type { JSX } from "@solidjs/web";
 
 const VARIANTS = {
   default: "border border-line bg-panel text-fg hover:border-muted",
@@ -19,6 +20,6 @@ export const buttonClass = (variant: keyof typeof VARIANTS = "default", size: "s
   } ${VARIANTS[variant]}`;
 
 export function Button(props: ButtonProps) {
-  const [own, rest] = splitProps(props, ["variant", "size", "class", "type"]);
-  return <button type={own.type ?? "button"} class={`${buttonClass(own.variant, own.size)} ${own.class ?? ""}`} {...rest} />;
+  const rest = omit(props, "variant", "size", "class", "type");
+  return <button type={props.type ?? "button"} class={`${buttonClass(props.variant, props.size)} ${props.class ?? ""}`} {...rest} />;
 }

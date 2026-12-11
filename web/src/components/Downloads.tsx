@@ -6,7 +6,7 @@ import { JobCard } from "./JobCard";
 
 const RECENT_SECONDS = 3600; // finished jobs stay open this long, then collapse
 
-/** Finished (in Jellyfin, cancelled, failed) more than an hour ago. */
+/** Finished (in the library, cancelled, failed) more than an hour ago. */
 const isOld = (j: Job) =>
   ["linked", "cancelled", "error"].includes(j.status) && Date.now() / 1000 - (j.finished ?? j.created) > RECENT_SECONDS;
 

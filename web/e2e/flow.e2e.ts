@@ -137,9 +137,40 @@ test("the hero and the downloads list, with one download running", async ({ page
 
 test("after seeding, the download is deleted and the library copy stays", async ({ page }) => {
   await openApp(page, { layout: "tabs" });
-  // fake qBittorrent reports the share limit 40 s after a download finishes
+  // the demo client stops seeding 40 s after a download finishes
   await expect.poll(async () => (await jobs(page)).find((j) => j.title.startsWith("Sintel"))?.cleaned, { timeout: 120_000 }).toBe(1);
   const sintel = (await jobs(page)).find((j) => j.title.startsWith("Sintel"))!;
   expect(readdirSync(join(DEV_DIR, "media/downloads")).filter((f) => f.startsWith("Sintel"))).toEqual([]);
   expect(existsSync(join(DEV_DIR, "media/library", sintel.linked![0]))).toBe(true);
+});
+
+test("indexers: reload them by hand, and choose how long they're kept", async ({ page }) => {
+  await openApp(page, {});
+  await search(page, "sintel", "Sintel 2010 1080p WEB H264 CLASSiCALHD");
+  await page.getByRole("button", { name: "Reload indexers" }).click();
+  await expect(page.getByText(/\d+ indexers, nothing new|new indexer/)).toBeVisible();
+
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("spinbutton", { name: "Ask again after (minutes)" }).fill("3");
+  await page.keyboard.press("Tab"); // number fields save when you leave them
+  await expect(page.getByText("Saved")).toBeVisible();
+  expect((await (await page.request.get("/api/settings")).json()).indexer_minutes).toBe(3);
+});
+
+test("settings: Prowlarr answers its Test, and a source's edits wait for Save", async ({ page }) => {
+  await openApp(page, {});
+  await page.getByRole("button", { name: "Settings" }).click();
+  await page.getByRole("button", { name: "Search", exact: true }).click();
+  const prowlarr = page.locator("li").filter({ hasText: "Prowlarr" }).first();
+  await prowlarr.getByRole("button", { name: "Test" }).click();
+  await expect(page.getByText(/Prowlarr .*: \d+ indexers/)).toBeVisible();
+  await prowlarr.getByRole("button", { name: /Prowlarr/ }).first().click(); // open its options
+  await prowlarr.getByText("More options").click();
+  await page.getByRole("spinbutton", { name: "Results per indexer" }).fill("50");
+  await expect(page.getByText("Unsaved changes")).toBeVisible();
+  await page.keyboard.press(process.platform === "darwin" ? "Meta+s" : "Control+s");
+  await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+  const sources = (await (await page.request.get("/api/settings")).json()).sources;
+  expect(sources[0].options.limit).toBe(50);
 });

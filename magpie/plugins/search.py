@@ -1,0 +1,222 @@
+"""The search: every indexer is asked on its own, so fast ones show results right away, and the query with typos fixed
+runs alongside. Results are merged, deduplicated, recognized and scored here and streamed to the browser as events."""
+
+import dataclasses
+import json
+import threading
+import time
+from collections.abc import Callable, Hashable
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any
+
+from magpie import app, plugins
+from magpie.models import Query, Release
+from magpie.naming.query import clean_query
+from magpie.plugins.core import Option, register
+from magpie.plugins.services.base import Service
+
+
+@register
+class Search(Service):
+    name = "search"
+    label = "Search behaviour"
+    description = (
+        "How a search runs: magpie asks every indexer at once, and also searches the title with typos fixed."
+    )
+    section = "search"
+    options = (
+        Option(
+            "cache_minutes",
+            "Keep results (min)",
+            10,
+            "Repeat searches within this time don't ask the indexers again.",
+            min=0,
+        ),
+        Option(
+            "fix_spelling",
+            "Also search the fixed spelling",
+            True,
+            "TMDB, then the LLM, guess the title you meant.",
+        ),
+        Option(
+            "parallel",
+            "Requests at once",
+            8,
+            "How many indexers are asked at the same time. Lower it if your VPN or Prowlarr struggles.",
+            min=1,
+            max=32,
+            more=True,
+        ),
+    )
+
+
+_cache, _cache_lock = {}, threading.Lock()
+
+
+def cached(key: Hashable, fn: Callable[[], Any], seconds: float) -> Any:
+    with _cache_lock:
+        hit = _cache.get(key)
+        if hit and hit[0] > time.time():
+            return hit[1]
+    value = fn()
+    if value == []:
+        return value  # an empty answer is often a hiccup (indexer down, VPN DNS); ask again next time
+    with _cache_lock:
+        _cache[key] = (time.time() + seconds, value)
+        for k in [k for k, v in _cache.items() if v[0] < time.time()]:
+            del _cache[k]
+    return value
+
+
+def forget_indexers() -> None:
+    with _cache_lock:
+        for k in [k for k in _cache if isinstance(k, tuple) and k[0] == "indexers"]:
+            del _cache[k]
+
+
+def setting(key: str) -> Any:
+    return plugins.get("service", "search").opt(key)
+
+
+def indexers(include_off: bool = False) -> list[dict]:
+    """The indexers of all sources that are on: {id: "source:indexer", name, source, off?, error?}. Kept for the
+    minutes set in Settings; a source that can't be reached shows as one entry with its error."""
+
+    def ask() -> list[dict]:
+        out = []
+        for src in plugins.sources():
+            try:
+                found = src.indexers()
+            except Exception as e:
+                out.append({"id": f"{src.id}:-", "name": src.title, "source": src.id, "error": str(e)})
+                continue
+            for ix in found:
+                entry = {
+                    "id": f"{src.id}:{ix['id']}",
+                    "name": ix["name"],
+                    "source": src.id,
+                    "index": ix["id"],
+                }
+                out.append({**entry, "off": True} if ix["id"] in src.disabled else entry)
+        return out
+
+    key = ("indexers", json.dumps(app.settings.get()["sources"], sort_keys=True))
+    found = cached(key, ask, app.settings.get()["indexer_minutes"] * 60)
+    return found if include_off else [ix for ix in found if not ix.get("off")]
+
+
+def suggest(text: str) -> dict:
+    return cached(("suggest", text.lower()), lambda: clean_query(text), setting("cache_minutes") * 60)
+
+
+def releases(query: str, ix: dict) -> list[Release]:
+    """One indexer's answer, recognized; cached, so callers get copies to score."""
+
+    def fetch() -> list[Release]:
+        src = next(s for s in plugins.sources() if s.id == ix["source"])
+        found = src.search(query, ix["index"])
+        for r in found:
+            for rec in plugins.active("recognizer"):
+                r.meta.update(rec.recognize(r.title))
+        return found
+
+    found = cached(("search", query.lower(), ix["id"]), fetch, setting("cache_minutes") * 60)
+    return [dataclasses.replace(r, meta=dict(r.meta), via=ix["id"]) for r in found]
+
+
+def run(text: str, emit: Callable[[str, Any], None]) -> None:
+    """Events: start {wanted}, indexers [..], status {id, count, error, pending}, rows [release], scores {key: [score,
+    fits]} (after the fixed spelling changed the ranking), fixed {query, title, by} (also searched), log {at, text,
+    kind}, done {}."""
+    query = Query.parse(text.strip())
+    if not query.text:
+        raise ValueError("empty search")
+    started, lock = time.time(), threading.Lock()
+    rows: dict[str, Release] = {}
+    rank = [query]  # the spelling the results are ranked by; the fixed one once it is known
+    scorers, want = plugins.active("scorer"), query.wanted
+    status: dict[str, dict] = {}
+
+    def log(line: str, kind: str = "info") -> None:
+        emit("log", {"at": round((time.time() - started) * 1000), "text": line, "kind": kind})
+
+    def score(r: Release) -> None:
+        r.score = round(sum(s.score(r, rank[0]) for s in scorers), 3)
+        r.fits = not want or want.covers(r.meta.get("seasons") or [], r.meta.get("episodes") or [])
+
+    def fetch(q: str, ix: dict) -> None:
+        st = status[ix["id"]]
+        with lock:
+            st["pending"] += 1
+            emit("status", {"id": ix["id"], **st})
+        try:
+            found = releases(q, ix)
+            with lock:
+                fresh = []
+                for r in found:
+                    kept = rows.get(r.key)
+                    if not kept or kept.seeders < r.seeders:
+                        score(r)
+                        rows[r.key] = r
+                        fresh.append(r)
+                st["count"] += len(found)
+                emit("rows", [r.to_json() for r in fresh])
+                log(
+                    f"{ix['name']} answered “{q}”: {len(found)} results, {len(fresh)} new",
+                    "ok" if found else "info",
+                )
+        except Exception as e:
+            with lock:
+                if not st["count"]:
+                    st["error"] = str(e)
+                log(f"{ix['name']} failed: {e}", "error")
+        with lock:
+            st["pending"] -= 1
+            emit("status", {"id": ix["id"], **st})
+
+    emit("start", {"wanted": want.label if want else ""})
+    log(f"Searching for “{query.text}”")
+    every = indexers()
+    status.update({ix["id"]: {"count": 0, "error": ix.get("error"), "pending": 0} for ix in every})
+    emit("indexers", every)
+    for ix in every:
+        if ix.get("error"):
+            emit("status", {"id": ix["id"], **status[ix["id"]]})
+            log(f"{ix['name']} failed: {ix['error']}", "error")
+    ixs = [ix for ix in every if not ix.get("error")]
+    log(f"Asking {', '.join(ix['name'] for ix in ixs) or 'no indexers'}")
+    with ThreadPoolExecutor(setting("parallel")) as pool:
+        for ix in ixs:
+            pool.submit(fetch, query.padded, ix)
+        # a typo finds nothing on the indexers, so also send the cleaned-up query
+        if setting("fix_spelling"):
+            try:
+                s = suggest(query.text)
+            except Exception as e:
+                s = {"query": "", "matches": []}
+                log(f"Couldn't check the spelling: {e}", "error")
+            best = next((m for m in s["matches"] if m["id"]), None)
+            if best:
+                log(f"Guessed the title: {best['title']}" + (f" ({best['year']})" if best["year"] else ""))
+            if not s["query"] or s["query"].lower() == query.padded.lower():
+                log("Spelling looks right, no second search")
+            else:
+                log(f"Fixed the spelling ({s.get('by') or 'TMDB'}): also searching “{s['query']}”")
+                emit(
+                    "fixed",
+                    {
+                        "query": s["query"],
+                        "title": best["title"] if best else s["query"],
+                        "by": s.get("by") or "TMDB",
+                    },
+                )
+                with lock:
+                    rank[0] = Query.parse(s["query"])
+                    for r in rows.values():
+                        score(r)
+                    emit("scores", {k: [r.score, r.fits] for k, r in rows.items()})
+                for ix in ixs:
+                    pool.submit(fetch, s["query"], ix)
+    hidden = sum(not r.fits for r in rows.values())
+    log(f"Done: {len(rows)} releases" + (f", {hidden} from other seasons hidden" if hidden else ""), "ok")
+    emit("done", {})

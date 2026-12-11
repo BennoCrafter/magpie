@@ -8,8 +8,7 @@ const COLOR = { info: "text-muted", ok: "text-ok", error: "text-danger" };
 export function SearchLog() {
   let box: HTMLOListElement | undefined;
   // keep the newest line in view
-  createEffect(() => {
-    log();
+  createEffect(log, () => {
     queueMicrotask(() => box?.scrollTo({ top: box.scrollHeight, behavior: "smooth" }));
   });
   return (

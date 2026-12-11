@@ -1,7 +1,7 @@
 // The start-screen magpie: a doodle on a paper sticker, holding a shiny ring. It blinks, looks around, pecks at
 // the ring, flicks its tail, fluffs up and hops; its eye follows the pointer. A click plays a random reaction
 // (`reaction`, see REACTIONS in Magpie.css). The idle motion is CSS; only the eye and reactions use JS.
-import { onCleanup, onMount } from "solid-js";
+import { onCleanup, onSettled } from "solid-js";
 import "./Magpie.css";
 
 export const REACTIONS = ["jump", "flip", "drop", "puff", "shake"] as const;
@@ -25,7 +25,7 @@ export function Magpie(props: { class?: string; onClick?: () => void; reaction?:
     const r = Math.min(1.2, d / 80);
     pupil.style.translate = `${(dx / d) * r}px ${(dy / d) * r}px`;
   };
-  onMount(() => window.addEventListener("pointermove", look));
+  onSettled(() => window.addEventListener("pointermove", look));
   onCleanup(() => window.removeEventListener("pointermove", look));
 
   return (
