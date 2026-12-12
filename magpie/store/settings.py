@@ -7,7 +7,7 @@ import secrets
 from pathlib import Path
 
 from magpie import plugins
-from magpie.plugins.services.discord import PREFIXES as DISCORD_PREFIXES
+from magpie.plugins.services import discord, pigeon
 
 POLICIES = ("confident", "always", "never")
 EVENTS = ("review", "stalled", "failed", "added")
@@ -145,8 +145,10 @@ class Settings:
         except (TypeError, ValueError):
             raise ValueError("Refresh indexers must be a number of minutes") from None
         hook = str(body.get("discord_webhook", old["discord_webhook"])).strip()
-        if hook and not hook.startswith(DISCORD_PREFIXES):
-            raise ValueError("Discord webhook must start with https://discord.com/api/webhooks/")
+        if hook and not (discord.is_webhook(hook) or pigeon.is_url(hook)):
+            raise ValueError(
+                "Notification URL must be a Discord webhook or a pigeon address starting with http(s)://"
+            )
         use = {**old["use"], **(body.get("use") or {})}
         for kind in plugins.SELECTABLE:
             if use[kind] not in plugins.registry()[kind]:

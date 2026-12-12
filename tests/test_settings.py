@@ -8,7 +8,7 @@ from magpie.plugins.services import tmdb
     "bad",
     [
         {"link_policy": "sometimes"},
-        {"discord_webhook": "http://evil"},
+        {"discord_webhook": "ftp://evil"},
         {"username": "ben"},
         {"stalled_hours": "x"},
         {"indexer_minutes": "soon"},

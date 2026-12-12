@@ -5,11 +5,12 @@ import time
 from pathlib import Path
 
 from magpie import plugins
+from magpie.jobs import cards
 from magpie.jobs.library import Library
 from magpie.models import Torrent
-from magpie.naming.identify import identify, label
+from magpie.naming.identify import identify
 from magpie.naming.plan import base_name, episode_dest, episode_tag, overall, plan, show_folder, sub_lang
-from magpie.plugins.services import discord, tmdb
+from magpie.plugins.services import discord, pigeon, tmdb
 from magpie.plugins.services.library import sub_exts, video_exts
 from magpie.store.jobs import JobStore
 from magpie.store.settings import Settings
@@ -123,13 +124,18 @@ class Worker:
         self.jobs.update(job_id, linked=[], status="cancelled" if j["cleaned"] else "review")
 
     def test_webhook(self, url: str | None) -> None:
-        url = str(url or self.settings.get()["discord_webhook"]).strip()
-        if not url.startswith(discord.PREFIXES):
-            raise ValueError("Enter a Discord webhook URL first")
-        try:
-            discord.send(url, "👋 magpie test message: notifications reach this channel.")
-        except Exception as e:
-            raise ValueError(f"Discord refused it: {e}") from e
+        """Sends every design with a made-up download, so you see what each event looks like"""
+        s = self.settings.get()
+        url = str(url or s["discord_webhook"]).strip()
+        if not (discord.is_webhook(url) or pigeon.is_url(url)):
+            raise ValueError("Enter a Discord webhook or pigeon URL first")
+        library = plugins.mediaserver().label
+        for event, card in cards.samples():
+            card.buttons = cards.buttons(event, None, s["public_url"], library)
+            try:
+                self._send(url, card, s)
+            except Exception as e:
+                raise ValueError(f"Sending failed: {e}") from e
 
     def link(self, job_id: int, t: Torrent | None = None, only: set[str] | None = None) -> None:
         """Hardlink planned files into the library.
@@ -157,10 +163,7 @@ class Worker:
             ]
             if eps:
                 tags = ", ".join(episode_tag(r["season"], r["episodes"]) for r in eps)
-                title = (j["match"] or {}).get("title") or j["title"]
-                self._notify(
-                    j, "added", f"✅ In {plugins.mediaserver().label} now: {title} {tags}", once=False
-                )
+                self._notify(j, "added", cards.added(j, tags), once=False)
             return
         for old in set(j["linked"] or []) - set(made):  # a re-match moved files: drop the old names
             (self.library.root / old).unlink(missing_ok=True)
@@ -168,23 +171,30 @@ class Worker:
         self.jobs.update(
             job_id, status="linked", linked=made, finished=j["finished"] or time.time(), error=None
         )
-        self._notify(
-            self.jobs.get(job_id),
-            "added",
-            f"✅ Added to {plugins.mediaserver().label}: {label(j['match'], j['title'])}",
-        )
+        j = self.jobs.get(job_id)
+        self._notify(j, "added", cards.added(j))
 
-    def _notify(self, j: dict, event: str, text: str, once: bool = True) -> None:
+    def _notify(self, j: dict, event: str, card: discord.Card, once: bool = True) -> None:
         s = self.settings.get()
         if not s["notify"].get(event) or (once and event in (j["notified"] or [])):
             return
         if once:
             self.jobs.update(j["id"], notified=(j["notified"] or []) + [event])
-        url = f"\n{s['public_url']}/#job-{j['id']}" if s["public_url"] else ""
+        card.buttons = cards.buttons(event, j["id"], s["public_url"], plugins.mediaserver().label)
         try:
-            discord.send(s["discord_webhook"], f"{text}{url}")
+            self._send(s["discord_webhook"], card, s)
         except Exception as e:
             print("discord:", e)
+
+    @staticmethod
+    def _send(url: str, card: discord.Card, s: dict) -> None:
+        """The Notification URL is a Discord webhook, or else pigeon's address"""
+        if not url:
+            return
+        if discord.is_webhook(url):
+            discord.send(url, card)
+        else:
+            pigeon.send(url, card, f"{s['public_url']}/icon.png" if s["public_url"] else None)
 
     def _should_link(self, j: dict) -> bool:
         if not any(r["dest"] and not r["skip"] for r in j["files"] or []):
@@ -221,14 +231,15 @@ class Worker:
                 j = self.jobs.get(job_id)
         if t.state == "error":
             self.jobs.update(job_id, status="error", error=f"{client.label} reports {t.label or t.state}")
-            self._notify(self.jobs.get(job_id), "failed", f"❌ Download failed: {j['title']}")
+            j = self.jobs.get(job_id)
+            self._notify(j, "failed", cards.failed(j, "Download failed", j["error"]))
             return
         if t.state in ("stalled", "metadata"):
             since = j["stalled_since"] or time.time()
             self.jobs.update(job_id, stalled_since=since)
             hours = self.settings.get()["stalled_hours"]
             if time.time() - since > hours * 3600:
-                self._notify(j, "stalled", f"⏸️ No progress for {hours:g} h: {j['title']}")
+                self._notify(j, "stalled", cards.stalled(j, hours))
         elif j["stalled_since"]:
             self.jobs.update(job_id, stalled_since=None)
         # episodes of a pack that are already complete go to the library now, if the job would be linked anyway
@@ -249,15 +260,11 @@ class Worker:
                     self.link(job_id, t)
                 except Exception as e:
                     self.jobs.update(job_id, status="error", error=f"linking failed: {e}")
-                    self._notify(self.jobs.get(job_id), "failed", f"❌ Linking failed: {j['title']}: {e}")
+                    self._notify(self.jobs.get(job_id), "failed", cards.failed(j, "Linking failed", str(e)))
             else:
                 self.jobs.update(job_id, status="review")
-                reasons = "; ".join((j["match"] or {}).get("reasons") or []) or "please check the match"
-                self._notify(
-                    self.jobs.get(job_id),
-                    "review",
-                    f"🔎 Needs review: {j['title']} → {label(j['match'], j['title'])} ({reasons})",
-                )
+                j = self.jobs.get(job_id)
+                self._notify(j, "review", cards.review(j))
         # seeding is done (the client stopped it) and the files are safe in the library: free the download
         if (
             j["status"] == "linked"
@@ -296,7 +303,8 @@ class Worker:
                     status="error",
                     error=f"torrent is not in {client.label} (dead link, or removed there)",
                 )
-                self._notify(self.jobs.get(j["id"]), "failed", f"❌ Could not add: {j['title']}")
+                j = self.jobs.get(j["id"])
+                self._notify(j, "failed", cards.failed(j, "Could not add", j["error"]))
             elif j["status"] == "linked":
                 self.jobs.update(j["id"], cleaned=1)  # removed in the client by hand
 

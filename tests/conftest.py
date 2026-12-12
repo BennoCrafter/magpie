@@ -1,5 +1,6 @@
 """A fresh magpie per test in a temp folder, with TMDB, the LLM, Jellyfin and Discord faked."""
 
+import json
 from pathlib import Path
 
 import pytest
@@ -7,7 +8,7 @@ import pytest
 from magpie import app
 from magpie.plugins import search
 from magpie.plugins.mediaservers.jellyfin import Jellyfin
-from magpie.plugins.services import discord, llm, tmdb
+from magpie.plugins.services import discord, llm, pigeon, tmdb
 
 GB = 1 << 30
 
@@ -37,12 +38,13 @@ def root(tmp_path: Path) -> Path:
     app.init(tmp_path / "data")
     app.settings.save(
         {
+            "discord_webhook": "https://discord.com/api/webhooks/1/test",  # faked by `sent`
             "plugins": {
                 "service.library": {
                     "downloads": str(tmp_path / "media/downloads"),
                     "library": str(tmp_path / "media/library"),
                 }
-            }
+            },
         }
     )
     search._cache.clear()
@@ -51,7 +53,7 @@ def root(tmp_path: Path) -> Path:
 
 @pytest.fixture(autouse=True)
 def sent(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
-    """What would have gone to the media server and Discord."""
+    """What would have gone to the media server and Discord (straight or through pigeon)."""
     out = {"mediaserver": [], "discord": []}
     monkeypatch.setattr(
         tmdb,
@@ -63,5 +65,10 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
     monkeypatch.setattr(tmdb, "seasons", lambda _id: 2)
     monkeypatch.setattr(llm, "guess", lambda text, prompt=None: None)
     monkeypatch.setattr(Jellyfin, "updated", lambda self, paths: out["mediaserver"].extend(paths))
-    monkeypatch.setattr(discord, "send", lambda hook, text: out["discord"].append(text))
+
+    def send(url, card, avatar_url=None):
+        out["discord"].append(json.dumps(discord.message(card)))
+
+    monkeypatch.setattr(discord, "send", send)
+    monkeypatch.setattr(pigeon, "send", send)
     return out

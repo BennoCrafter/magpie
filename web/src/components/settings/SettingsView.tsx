@@ -193,7 +193,7 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
       icon: "bell",
       area: "magpie",
       groups: [
-        { id: "discord", title: "Discord", cards: () => [core("discord", "discord webhook notifications message link to this site public url", () => <Discord />)] },
+        { id: "discord", title: "Discord", cards: () => [core("discord", "discord webhook pigeon notification url notifications message link to this site public url", () => <Discord />)] },
         {
           id: "events",
           title: "Tell me when",
@@ -518,23 +518,23 @@ function Discord() {
     setTest({ ok: true, text: "Sending…" });
     try {
       await api.testWebhook(draft.discord_webhook);
-      setTest({ ok: true, text: "Sent. Check your Discord channel." });
+      setTest({ ok: true, text: "Sent one message per event. Check your Discord channel." });
     } catch (e) {
       setTest({ ok: false, text: (e as Error).message });
     }
   };
   return (
-    <Card id="discord" title="Discord" description="magpie posts to a Discord channel through a webhook: Channel settings → Integrations → Webhooks → New webhook → Copy URL.">
-      <Row label="Webhook URL" hint="Empty: no messages.">
-        <input class={inputClass} placeholder="https://discord.com/api/webhooks/…" aria-label="Webhook URL" value={draft.discord_webhook} onChange={(e) => change((s) => (s.discord_webhook = e.currentTarget.value), part("discord_webhook"))} />
+    <Card id="discord" title="Discord" description="magpie posts to Discord through a webhook (Channel settings → Integrations → Webhooks → New webhook → Copy URL), or through a pigeon server, which gives it its own channel.">
+      <Row label="Notification URL" hint="A Discord webhook, or pigeon's address like http://pigeon-notify:8080. Empty: no messages.">
+        <input class={inputClass} placeholder="https://discord.com/api/webhooks/… or http://pigeon-notify:8080" aria-label="Notification URL" value={draft.discord_webhook} onChange={(e) => change((s) => (s.discord_webhook = e.currentTarget.value), part("discord_webhook"))} />
         <div class="mt-2 flex flex-wrap items-center gap-3">
           <Button size="sm" onClick={send}>
-            <Icon name="send" class="size-3.5" /> Send test message
+            <Icon name="send" class="size-3.5" /> Send test messages
           </Button>
           <TestResult result={test()} />
         </div>
       </Row>
-      <Row label="Link to this site" hint="Messages link to the download here; the address you open magpie at, e.g. http://myserver:8014.">
+      <Row label="Link to this site" hint="The address you open magpie at, e.g. http://myserver:8014. Messages get buttons to the download here and to Jellyfin, and pigeon shows magpie's icon.">
         <input class={inputClass} placeholder="http://myserver:8014" aria-label="Link to this site" value={draft.public_url} onChange={(e) => change((s) => (s.public_url = e.currentTarget.value), part("public_url"))} />
       </Row>
     </Card>

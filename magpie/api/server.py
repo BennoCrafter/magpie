@@ -13,7 +13,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from magpie import app
-from magpie.api.routes import GET, JOB_ACTIONS, POST
+from magpie.api.routes import GET, JOB_ACTIONS, POST, open_in_library
 from magpie.plugins import search
 from magpie.store.sessions import DAYS
 
@@ -62,6 +62,8 @@ class Handler(SimpleHTTPRequestHandler):
         url = urlparse(self.path)
         if url.path == "/api/search":
             return self.stream_search(parse_qs(url.query).get("q", [""])[0])
+        if url.path == "/api/jobs/go":
+            return self.go_to_library(parse_qs(url.query).get("id", ["0"])[0])
         route = GET.get(url.path)
         if not route:
             return super().do_GET()
@@ -82,6 +84,22 @@ class Handler(SimpleHTTPRequestHandler):
         if not route:
             return self.send_json(404, {"error": "not found"})
         self.respond(lambda: route(body))
+
+    def go_to_library(self, job_id: str) -> None:
+        """Notification buttons land here: the lookup runs at click time, after the media server's scan."""
+        try:
+            target = open_in_library(int(job_id))["url"]
+        except Exception as e:
+            body = str(e).encode()
+            self.send_response(404)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
+        self.send_response(302)
+        self.send_header("Location", target)
+        self.end_headers()
 
     def stream_search(self, text: str) -> None:
         """Server-sent events, see search.run. A closed tab stops the events; the indexer requests still finish."""
