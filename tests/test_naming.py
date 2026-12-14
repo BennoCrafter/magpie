@@ -62,6 +62,11 @@ def test_plan(root: Path):
     assert rows["sample.mkv"]["skip"] and rows["info.nfo"]["skip"]
     assert rows["Bonus.mkv"]["dest"] is None and rows["Bonus.mkv"]["confidence"] == "low"  # no episode number
     assert overall(list(rows.values())) == "low"
+    # RARBG packs: two spelled-out English subs per episode in Subs/<episode>/
+    ep = f"{pack}/Subs/Dexter.Resurrection.S02E01.1080p"
+    subs = [{"name": f"{ep}/{n}_English.srt", "size": 50_000} for n in (2, 3)]
+    dests = [r["dest"] for r in plan(m, files[:1] + subs, app.library.root)]
+    assert [d.split(" S02")[-1] for d in dests] == ["E01.mkv", "E01.eng.srt", "E01.eng.2.srt"]
     dune = {**identify("Dune.1080p.WEB"), "id": 438631, "year": 2021, "title": "Dune"}
     new = plan(dune, [{"name": "Dune.2021.mkv", "size": GB}], lib)
     assert new[0]["dest"] == "movies/Dune (2021) [tmdbid-438631]/Dune (2021).mkv"

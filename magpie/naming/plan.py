@@ -3,6 +3,7 @@
 import re
 from pathlib import Path
 
+from babelfish import Language, LanguageReverseError
 from guessit import guessit
 
 from magpie.naming.text import episodes, first, norm, safe
@@ -30,7 +31,13 @@ def sub_lang(path: Path) -> str:
     """Language/forced tail of a subtitle, e.g. "...x265-NeoNoir.deu.forced.srt" -> ".deu.forced"."""
     if path.suffix.lower() not in sub_exts():
         return ""
-    return re.search(r"((?:\.[a-z]{2,3})?(?:\.forced|\.sdh)?)$", path.stem, re.I)[1].lower()
+    if tail := re.search(r"((?:\.[a-z]{2,3})?(?:\.forced|\.sdh)?)$", path.stem, re.I)[1].lower():
+        return tail
+    # RARBG-style "Subs/<episode>/2_English.srt": the language spelled out as the last word
+    try:
+        return "." + Language.fromname(re.split(r"[\W_]+", path.stem)[-1].title()).alpha3
+    except LanguageReverseError:
+        return ""
 
 
 def episode_tag(season: int, eps: list[int]) -> str:
@@ -92,6 +99,11 @@ def plan(m: dict, files: list[dict], library: Path | str) -> list[dict]:
                 row["skip"] = "extra (not the main video)"
                 continue
             dest = f"movies/{folder}/{base}{lang}{ext}"
+        if ext in subs:
+            # a second subtitle in the same language (often SDH) gets a number instead of blocking the job
+            stem, n = dest.removesuffix(ext), 2
+            while dest in used:
+                dest, n = f"{stem}.{n}{ext}", n + 1
         if dest in used:
             row["confidence"], row["reason"] = "low", "another file maps to the same episode"
             continue
