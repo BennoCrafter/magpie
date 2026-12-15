@@ -4,6 +4,7 @@ import json
 import re
 import threading
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from magpie import app
@@ -27,17 +28,19 @@ SURE = 0.8  # a TMDB title at least this close to the search needs no second opi
 GUESS_LIKE = 0.5  # the LLM's title must be at least this close to the search
 
 
-def clean_query(text: str) -> dict:
+def clean_query(text: str, step: Callable[[str], None] = lambda by: None) -> dict:
     """("dexter resurection s2", ...) -> {"query": "Dexter Resurrection S02", "matches": [...], "by": "TMDB"}.
     TMDB has no typo tolerance, so when it finds nothing like the search ("ri and morte" -> "Hasta la Morte"), the
     search is matched word by word against titles magpie knows (prefixes and one typo allowed: "Rick and Morty"),
-    and only then asked to the LLM. by: who fixed the spelling, "" when nothing changed."""
+    and only then asked to the LLM. by: who fixed the spelling, "" when nothing changed. step: told who is asked now."""
     q = Query.parse(text)
     title, tag = q.title, f" {q.wanted.tag}" if q.wanted else ""
+    step("TMDB")
     matches, by = candidates(title), "TMDB"
     if len(title) >= 3 and (not matches or closeness(title, matches[0]) < SURE) and (hit := fuzzy(title)):
         matches, by = [hit] + [m for m in matches if m["id"] != hit["id"]], "fuzzy match"
     elif len(title) >= 3 and (not matches or closeness(title, matches[0]) < SURE):
+        step("LLM")
         g = llm.guess(title, llm.SPELL)
         # a guess that looks nothing like the search is made up ("zzqxw" -> "The Mandalorian")
         if g and norm(g["title"]) != norm(title) and similar(title, g["title"]) >= GUESS_LIKE:

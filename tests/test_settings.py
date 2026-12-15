@@ -131,3 +131,16 @@ def test_jellyfin_link(monkeypatch: pytest.MonkeyPatch):
     assert "IncludeItemTypes=Series" in asked[0] and "AnyProviderIdEquals=Tmdb.60625" in asked[0]
     monkeypatch.setattr(Jellyfin, "_get", lambda self, path: {"Items": []})
     assert jf.link("movie", 1) is None
+
+
+def test_folder_status(tmp_path):
+    from magpie.plugins.services.library import folders
+
+    (tmp_path / "downloads").mkdir()
+    (tmp_path / "library").mkdir()
+    s = folders(str(tmp_path / "downloads"), str(tmp_path / "library"))
+    assert s["downloads"]["found"] and s["library"]["writable"] and s["library"]["free"] > 0
+    assert s["same_disk"] is True
+    s = folders(str(tmp_path / "downloads"), str(tmp_path / "nope"))
+    assert s["library"] == {"found": False, "writable": False, "free": None} and s["same_disk"] is None
+    assert folders("", "")["downloads"]["found"] is False  # an empty path isn't the current folder

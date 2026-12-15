@@ -5,9 +5,26 @@ import type { FileFix, Job, JobFile } from "../lib/api";
 import { plural } from "../lib/format";
 import { Button } from "./ui/Button";
 import { Icon } from "./ui/Icon";
+import { Marquee } from "./ui/Marquee";
 
 const numberInput =
-  "w-11 rounded-md border border-line bg-panel px-1.5 py-0.5 text-center text-xs tabular-nums outline-none focus:border-primary";
+  "h-7 rounded-md border border-line bg-panel px-1.5 text-center text-xs tabular-nums outline-none focus:border-primary";
+
+/** "S" or "E" in front of its number field, as one aligned unit. */
+function NumberField(props: { label: string; name: string; value: string; class: string; onInput: (v: string) => void }) {
+  return (
+    <label class="flex items-center gap-1 text-[11px] font-medium text-muted">
+      {props.label}
+      <input
+        class={`${numberInput} ${props.class}`}
+        value={props.value}
+        onInput={(e) => props.onInput(e.currentTarget.value)}
+        aria-label={props.name}
+        inputmode="numeric"
+      />
+    </label>
+  );
+}
 
 function FileProgress(props: { value: number }) {
   return (
@@ -79,38 +96,32 @@ export function FilesTable(props: {
         </Show>
       </button>
       <Show when={open()}>
-        <ul class="mt-2 space-y-1">
+        <ul class="mt-2 divide-y divide-line overflow-hidden rounded-xl border border-line">
           <For each={rows()}>
             {(f) => (
-              <li class="flex items-start gap-3 rounded-lg px-2 py-1.5 hover:bg-hover">
-                <div class={["min-w-0 flex-1 text-xs", { "text-muted": !!f.skip }]}>
-                  <div class="truncate font-medium" title={f.name}>
-                    {f.name.split("/").pop()}
-                  </div>
-                  <div class="truncate text-[11px] text-muted" title={f.dest ?? undefined}>
-                    {f.skip ? f.skip : f.dest ? `→ ${f.dest}` : <span class="text-danger">{f.reason}</span>}
-                  </div>
+              <li
+                class={[
+                  "grid items-center gap-x-3 px-3 py-2.5 transition-colors hover:bg-hover",
+                  tv() ? "grid-cols-[minmax(0,1fr)_auto]" : "grid-cols-1",
+                  { "bg-danger/5": !f.skip && f.confidence === "low" },
+                ]}
+              >
+                <div class={["min-w-0 text-xs", { "text-muted": !!f.skip }]}>
+                  <Marquee text={f.name.split("/").pop() ?? f.name} title={f.name} class="font-medium" />
+                  <Show
+                    when={!f.skip && f.dest}
+                    fallback={<p class={`mt-0.5 text-[11px] ${f.skip ? "text-muted" : "text-danger"}`}>{f.skip || f.reason}</p>}
+                  >
+                    <Marquee text={`→ ${f.dest}`} class="mt-0.5 text-[11px] text-muted" />
+                  </Show>
                   <Show when={downloading() && !f.skip}>
                     <FileProgress value={f.progress ?? 0} />
                   </Show>
                 </div>
                 <Show when={tv() && !f.skip}>
-                  <div class="flex shrink-0 items-center gap-1 text-[11px] text-muted">
-                    S
-                    <input
-                      class={numberInput}
-                      value={current(f).season}
-                      onInput={(e) => edit(f, "season", e.currentTarget.value)}
-                      aria-label="Season"
-                      inputmode="numeric"
-                    />
-                    E
-                    <input
-                      class={`${numberInput} w-14`}
-                      value={current(f).episodes}
-                      onInput={(e) => edit(f, "episodes", e.currentTarget.value)}
-                      aria-label="Episodes"
-                    />
+                  <div class="flex items-center gap-2">
+                    <NumberField label="S" name="Season" class="w-10" value={current(f).season} onInput={(v) => edit(f, "season", v)} />
+                    <NumberField label="E" name="Episodes" class="w-14" value={current(f).episodes} onInput={(v) => edit(f, "episodes", v)} />
                   </div>
                 </Show>
               </li>
@@ -118,7 +129,7 @@ export function FilesTable(props: {
           </For>
         </ul>
         <Show when={changed().length}>
-          <div class="mt-2 flex justify-end gap-2">
+          <div class="mt-2.5 flex justify-end gap-2">
             <Button size="sm" variant="ghost" onClick={() => setEdits({})}>
               Undo
             </Button>

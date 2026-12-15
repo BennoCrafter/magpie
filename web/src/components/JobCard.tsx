@@ -178,6 +178,12 @@ export function JobCard(props: { job: Job; collapsed?: boolean }) {
             Review…
           </Button>
         </Show>
+        <Show when={!canApprove() && j().linked?.length}>
+          <Button variant="ghost" size="sm" onClick={() => openInLibrary(j().id)} title="Its page in your media server">
+            <Icon name="external" class="size-3.5" />
+            Open in {settings()?.labels.mediaserver ?? "the media server"}
+          </Button>
+        </Show>
       </div>
 
       <Show when={showReasons()}>
@@ -282,11 +288,6 @@ function ActionsMenu(props: { job: Job; onPick: () => void; onFiles: () => void;
           <Show when={is("downloading", "review")}>
             <MenuItem icon="stop" danger onSelect={() => props.onAct("cancel")} hint="Deletes the download, keeps library files">
               Stop & delete download
-            </MenuItem>
-          </Show>
-          <Show when={j().linked?.length}>
-            <MenuItem icon="external" onSelect={() => openInLibrary(j().id)} hint="Its page in your media server">
-              Open in {settings()?.labels.mediaserver ?? "the media server"}
             </MenuItem>
           </Show>
           <Show when={j().linked?.length}>

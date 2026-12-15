@@ -10,7 +10,11 @@ export function Marquee(props: { text: string; class?: string; title?: string })
   let box!: HTMLSpanElement;
   let first!: HTMLSpanElement;
   const [width, setWidth] = createSignal(0); // of the text, when it is wider than the box
-  const measure = () => setWidth(first.scrollWidth > box.clientWidth + 1 ? first.scrollWidth : 0);
+  // an inline span's scrollWidth is always 0: measure what it renders
+  const measure = () => {
+    const w = Math.ceil(first.getBoundingClientRect().width);
+    setWidth(w > box.clientWidth + 1 ? w : 0);
+  };
   onSettled(() => {
     const observer = new ResizeObserver(measure);
     observer.observe(box);

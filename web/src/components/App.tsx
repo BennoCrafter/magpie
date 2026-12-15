@@ -137,7 +137,8 @@ export function App() {
         </div>
       </Show>
 
-      <Modal open={downloadsOpen()} onOpenChange={setDownloadsOpen} title="Downloads" side="right">
+      <Modal open={downloadsOpen()} onOpenChange={setDownloadsOpen} title="Downloads" side="right" width={appearance.sideWidth} class="relative">
+        <ResizeHandle />
         <p class="-mt-2 px-5 pb-2 text-xs text-muted">{downloadsSummary()}</p>
         <div class="flex-1 overflow-y-auto px-4 pb-5">
           <Downloads />
@@ -152,9 +153,10 @@ export function App() {
   );
 }
 
-/** The downloads column's left edge: drag to make it wider or narrower (remembered in this browser). */
+/** The left edge of the downloads column or drawer: drag to make it wider or narrower (remembered in this browser). */
 function ResizeHandle() {
   const start = (e: PointerEvent) => {
+    e.preventDefault(); // else the press starts a text selection that the drag then extends
     const x0 = e.clientX;
     const w0 = appearance.sideWidth;
     const move = (m: PointerEvent) => {

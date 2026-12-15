@@ -32,7 +32,6 @@ class Jellyfin(MediaServer):
             "",
             'The address of Jellyfin in your browser, for "Open in Jellyfin" on a download. Empty: the URL above.',
             env="JELLYFIN_PUBLIC_URL",
-            more=True,
         ),
         Option(
             "library",

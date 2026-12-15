@@ -115,7 +115,8 @@ def test_finished_episodes_link_early(root: Path, sent: dict, monkeypatch: pytes
     files[0]["progress"] = 1
     app.worker.sync()
     j = app.jobs.get(jid)
-    assert any("## Dexter: Resurrection (2025) S02" in n and "S02E04" in n for n in sent["discord"])
+    card = next(n for n in sent["discord"] if "## Dexter: Resurrection (2025) S02" in n and "S02E04" in n)
+    assert "1.1 GB" in card and "2.1 GB" not in card  # the episode's size, not the pack's
     assert j["status"] == "downloading" and j["linked"] == [
         "shows/Dexter - Resurrection (2025) [tmdbid-259909]/Season 02/Dexter - Resurrection (2025) S02E04.mkv"
     ]

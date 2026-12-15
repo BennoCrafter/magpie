@@ -15,6 +15,7 @@ import { Select } from "../ui/Select";
 import { Switch } from "../ui/Switch";
 import { confirm } from "../ui/confirm";
 import { toast } from "../ui/toast";
+import { Folders } from "./Folders";
 import { Indexers } from "./Indexers";
 import { PluginCard, refOf } from "./PluginCard";
 import { catalog, change, draft, hasUnsaved, loadDraft, matches, query, save, saveAll, setDraft, setQuery, status } from "./state";
@@ -172,7 +173,7 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
       groups: [
         { id: "client", title: "Download client", cards: () => chosen("client", "Download client", "Who downloads the torrents you pick. Demo downloads nothing and is for trying magpie out.") },
         { id: "mediaserver", title: "Media server", cards: () => chosen("mediaserver", "Media server", "The app that shows your library. magpie tells it about new files, so they show up right away.") },
-        { id: "folders", title: "Folders", cards: pluginsWhere((p) => p.kind === "service" && p.name === "library") },
+        { id: "folders", title: "Folders", cards: () => [core("service.library", "folders downloads library path disk free space hardlink same disk", () => <Folders />)] },
         { id: "video", title: "What counts as a video", cards: pluginsWhere((p) => p.kind === "service" && p.name === "video") },
       ],
     },

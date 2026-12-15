@@ -163,7 +163,10 @@ class Worker:
             ]
             if eps:
                 tags = ", ".join(episode_tag(r["season"], r["episodes"]) for r in eps)
-                self._notify(j, "added", cards.added(j, tags), once=False)
+                # the size of these episodes, not of the whole pack
+                self._notify(
+                    j, "added", cards.added({**j, "size": sum(r["size"] for r in eps)}, tags), once=False
+                )
             return
         for old in set(j["linked"] or []) - set(made):  # a re-match moved files: drop the old names
             (self.library.root / old).unlink(missing_ok=True)

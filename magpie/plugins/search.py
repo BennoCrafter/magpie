@@ -105,8 +105,8 @@ def indexers(include_off: bool = False) -> list[dict]:
     return found if include_off else [ix for ix in found if not ix.get("off")]
 
 
-def suggest(text: str) -> dict:
-    return cached(("suggest", text.lower()), lambda: clean_query(text), setting("cache_minutes") * 60)
+def suggest(text: str, step: Callable[[str], None] = lambda by: None) -> dict:
+    return cached(("suggest", text.lower()), lambda: clean_query(text, step), setting("cache_minutes") * 60)
 
 
 def releases(query: str, ix: dict) -> list[Release]:
@@ -126,8 +126,8 @@ def releases(query: str, ix: dict) -> list[Release]:
 
 def run(text: str, emit: Callable[[str, Any], None]) -> None:
     """Events: start {wanted}, indexers [..], status {id, count, error, pending}, rows [release], scores {key: [score,
-    fits]} (after the fixed spelling changed the ranking), fixed {query, title, by} (also searched), log {at, text,
-    kind}, done {}."""
+    fits]} (after the fixed spelling changed the ranking), checking {by} (who checks the spelling now, "" once done),
+    fixed {query, title, by} (also searched), log {at, text, kind}, done {}."""
     query = Query.parse(text.strip())
     if not query.text:
         raise ValueError("empty search")
@@ -191,10 +191,11 @@ def run(text: str, emit: Callable[[str, Any], None]) -> None:
         # a typo finds nothing on the indexers, so also send the cleaned-up query
         if setting("fix_spelling"):
             try:
-                s = suggest(query.text)
+                s = suggest(query.text, lambda by: emit("checking", {"by": by}))
             except Exception as e:
                 s = {"query": "", "matches": []}
                 log(f"Couldn't check the spelling: {e}", "error")
+            emit("checking", {"by": ""})
             best = next((m for m in s["matches"] if m["id"]), None)
             if best:
                 log(f"Guessed the title: {best['title']}" + (f" ({best['year']})" if best["year"] else ""))
@@ -206,7 +207,10 @@ def run(text: str, emit: Callable[[str, Any], None]) -> None:
                     "fixed",
                     {
                         "query": s["query"],
-                        "title": best["title"] if best else s["query"],
+                        # with the episode asked for, as the search ran with it: "Brooklyn Nine-Nine S01E02"
+                        "title": f"{best['title']} {want.tag if want else ''}".strip()
+                        if best
+                        else s["query"],
                         "by": s.get("by") or "TMDB",
                     },
                 )

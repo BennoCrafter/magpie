@@ -9,6 +9,9 @@ export type Confidence = "low" | "medium" | "high";
 export type JobStatus = "downloading" | "review" | "linked" | "error" | "cancelled";
 export type Event = "review" | "stalled" | "failed" | "added";
 export type LinkPolicy = "confident" | "always" | "never";
+export type FolderCheck = { found: boolean; writable: boolean; free: number | null };
+/** Settings → Folders: each path checked on the server; same_disk is null until both are found. */
+export type FolderStatus = { downloads: FolderCheck; library: FolderCheck; same_disk: boolean | null };
 
 /** What the server's recognizers read from a release name; plugins may add more fields. */
 export type Meta = {
@@ -198,6 +201,8 @@ export const api = {
   allIndexers: () => call<Indexer[]>("/api/indexers?all=1"),
   // target: a plugin "kind.name" with its unsaved option values, or an unsaved indexer source
   suggestions: (target: Draft, option: string) => call<string[]>("/api/settings/suggestions", { ...target, option }),
+  folders: (downloads: string, library: string) =>
+    call<FolderStatus>(`/api/settings/folders?${new URLSearchParams({ downloads, library })}`),
   test: (target: Draft) => call<{ text: string }>("/api/settings/test", target),
   suggest: (query: string) => call<Suggestion>(`/api/suggest?q=${q(query)}`),
   jobs: () => call<Job[]>("/api/jobs"),

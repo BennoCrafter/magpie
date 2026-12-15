@@ -18,6 +18,8 @@ export const [showOther, setShowOther] = createSignal(false);
 export const [wantLabel, setWantLabel] = createSignal(""); // "season 6" or "S06E03"
 /** The fixed spelling the search also ran with, and who fixed it (TMDB, fuzzy match, LLM). */
 export const [fixed, setFixed] = createSignal<{ query: string; title: string; by: string } | null>(null);
+/** Who checks the spelling right now (TMDB, LLM), "" when nobody is. */
+export const [checking, setChecking] = createSignal("");
 const [busy, setBusy] = createSignal(false);
 /** What the current search did, step by step (Settings → Search → Search log). */
 export const [log, setLog] = createSignal<LogLine[]>([]);
@@ -65,6 +67,7 @@ export function runSearch(text: string) {
   setShowOther(false);
   setWantLabel("");
   setFixed(null);
+  setChecking("");
   setOnlyFrom(new Set<string>());
   setLog([]);
   setBusy(true);
@@ -73,7 +76,9 @@ export function runSearch(text: string) {
     es.addEventListener(event, (e) => fn(JSON.parse((e as MessageEvent).data)));
   const end = () => {
     es.close();
-    if (source === es) setBusy(false);
+    if (source !== es) return;
+    setBusy(false);
+    setChecking("");
   };
   on<{ wanted: string }>("start", (d) => setWantLabel(d.wanted));
   on<Indexer[]>("indexers", setIndexers);
@@ -93,6 +98,7 @@ export function runSearch(text: string) {
     setResults((prev) => prev.map((r) => (scores[r.key] ? { ...r, score: scores[r.key][0], fits: scores[r.key][1] } : r))),
   );
   on<{ query: string; title: string; by: string }>("fixed", setFixed);
+  on<{ by: string }>("checking", ({ by }) => setChecking(by));
   on<LogLine>("log", (line) => setLog((lines) => [...lines, line]));
   on("done", end);
   on<{ error: string }>("fail", ({ error }) => {

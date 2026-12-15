@@ -2,6 +2,7 @@
 TMDB match must be to link on its own."""
 
 import os
+import shutil
 from pathlib import Path
 
 from magpie import plugins
@@ -42,6 +43,24 @@ class LibraryConfig(Service):
                 raise ValueError(f"{label} {path} isn't writable")
         if downloads.stat().st_dev != library.stat().st_dev:
             raise ValueError("Downloads and library are on different disks: hardlinks can't cross them")
+
+
+def folders(downloads: str, library: str) -> dict:
+    """What Settings → Folders shows under each path: {downloads: {found, writable, free}, library: .., same_disk}.
+    same_disk is None until both folders are found."""
+    out: dict = {}
+    devices = []
+    for key, raw in (("downloads", downloads), ("library", library)):
+        path = Path(raw)
+        found = bool(raw.strip()) and path.is_dir()  # Path("") is the current folder
+        out[key] = {
+            "found": found,
+            "writable": found and os.access(path, os.W_OK),
+            "free": shutil.disk_usage(path).free if found else None,
+        }
+        devices.append(path.stat().st_dev if found else None)
+    out["same_disk"] = devices[0] == devices[1] if None not in devices else None
+    return out
 
 
 @register

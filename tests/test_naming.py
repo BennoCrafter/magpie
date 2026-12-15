@@ -85,8 +85,10 @@ def test_spelling_fix(monkeypatch):
     }
     monkeypatch.setattr(tmdb, "search", lambda kind, q, year=None: [dict(r) for r in found.get(q, [])])
     monkeypatch.setattr(llm, "guess", lambda text, prompt=None: {"title": "Rick and Morty"})
-    s = clean_query("ri and morte s9")
+    steps = []
+    s = clean_query("ri and morte s9", steps.append)
     assert (s["query"], s["by"], s["matches"][0]["id"]) == ("rick and morty S09", "LLM", 60625)
+    assert steps == ["TMDB", "LLM"]  # the search shows who is asked right now
     asked = []
     monkeypatch.setattr(llm, "guess", lambda text, prompt=None: asked.append(text))
     assert clean_query("Rick and Morty s9") == {
@@ -97,6 +99,11 @@ def test_spelling_fix(monkeypatch):
     assert asked == []  # a sure TMDB match needs no LLM
     monkeypatch.setattr(llm, "guess", lambda text, prompt=None: {"title": "The Mandalorian"})
     assert clean_query("zzqxw blorptastic")["by"] == ""  # a guess unlike the search is ignored
+    # TMDB already had it first, but the LLM was asked, so the LLM is named
+    found["brooklyn 99"] = found["Brooklyn Nine-Nine"] = [title("tv", 48891, "Brooklyn Nine-Nine", 2013, 80)]
+    monkeypatch.setattr(llm, "guess", lambda text, prompt=None: {"title": "Brooklyn Nine-Nine"})
+    s = clean_query("brooklyn 99 s8 e5")
+    assert (s["query"], s["by"]) == ("brooklyn nine nine S08E05", "LLM")
 
 
 def test_fuzzy_title_match(monkeypatch):

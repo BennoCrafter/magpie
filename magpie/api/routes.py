@@ -5,6 +5,7 @@ import os
 from magpie import app, plugins
 from magpie.plugins import search
 from magpie.plugins.filters.builtin import custom as custom_filters
+from magpie.plugins.services import library
 
 VERSION = os.environ.get("MAGPIE_VERSION", "dev")  # the release tag, set by the image build
 
@@ -82,6 +83,7 @@ GET = {
     "/api/filters": lambda q: [f.definition() for f in plugins.active("filter")] + custom_filters(),
     "/api/jobs/open": lambda q: open_in_library(int(q.get("id", 0))),
     "/api/plugins": lambda q: plugins.catalog(),
+    "/api/settings/folders": lambda q: library.folders(q.get("downloads", ""), q.get("library", "")),
 }
 POST = {
     "/api/jobs": add_job,

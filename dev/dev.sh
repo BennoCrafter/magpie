@@ -11,6 +11,10 @@ DEV_DIR=${DEV_DIR:-dev} UI_PORT=${UI_PORT:-5173}
 export MAGPIE_DATA=$DEV_DIR/data DOWNLOADS=$DEV_DIR/media/downloads LIBRARY=$DEV_DIR/media/library \
   PROWLARR_URL=${PROWLARR_URL:-http://localhost:9696} OLLAMA_URL=${OLLAMA_URL:-http://localhost:11434} \
   JELLYFIN_KEY= PORT=${PORT:-8000}
+# a dev.sh whose terminal is gone keeps running and holds the ports: name it, instead of "address in use"
+for port in "$PORT" "$UI_PORT"; do
+  pid=$(lsof -ti ":$port" -sTCP:LISTEN 2>/dev/null) && { echo "port $port is taken by pid $pid: kill $pid"; exit 1; }
+done
 mkdir -p "$DOWNLOADS" "$LIBRARY" "$MAGPIE_DATA"
 # the demo client instead of qBittorrent, unless a client was picked in Settings
 venv/bin/python - "$MAGPIE_DATA/settings.json" <<'PY'
@@ -23,6 +27,6 @@ if "client" not in s.get("use", {}):
     f.write_text(json.dumps(s, indent=2))
 PY
 (cd web && pnpm install --silent && pnpm dev --port "$UI_PORT" --strictPort) &  # the UI, with /api forwarded to magpie
-trap 'kill $(jobs -p) 2>/dev/null' EXIT INT TERM
+trap 'kill $(jobs -p) 2>/dev/null' EXIT INT TERM HUP  # HUP: the terminal was closed
 echo "open http://localhost:$UI_PORT"
 venv/bin/python -m magpie

@@ -4,7 +4,7 @@ import { api, type Release } from "../lib/api";
 import { ago, size } from "../lib/format";
 import { flyToDownloads } from "../lib/fx";
 import { loadJobs, setDownloadsOpen } from "../state/jobs";
-import { fixed, isOther, query, results, searching, visible } from "../state/search";
+import { checking, fixed, isOther, query, results, searching, visible } from "../state/search";
 import { GifState, WAITING } from "./GifState";
 import { Icon } from "./ui/Icon";
 import { toast } from "./ui/toast";
@@ -24,15 +24,20 @@ export function Results() {
   });
   return (
     <>
-      <Show when={fixed()}>
-        {(f) => (
-          <p class="mt-3 flex items-center gap-1.5 text-sm text-muted">
-            <Icon name="sparkle" class="size-3.5 shrink-0 text-primary" />
-            <span>
-              Searched for <b class="font-semibold text-fg">{f().title}</b> instead of “{query()}” · fixed by {f().by}
-            </span>
-          </p>
-        )}
+      <Show when={checking() || fixed()}>
+        <p class="mt-3 flex items-center gap-1.5 text-sm text-muted">
+          <Icon name="sparkle" class={`size-3.5 shrink-0 text-primary ${checking() ? "animate-pulse" : ""}`} />
+          <Show
+            when={!checking() && fixed()}
+            fallback={<span>{checking() === "LLM" ? "Asking the LLM…" : `Checking the spelling with ${checking()}…`}</span>}
+          >
+            {(f) => (
+              <span>
+                Searched for <b class="font-semibold text-fg">{f().title}</b> instead of “{query()}” · fixed by {f().by}
+              </span>
+            )}
+          </Show>
+        </p>
       </Show>
       <Show when={searching() && !results().length}>
         <Show when={slow()} fallback={<Skeleton />}>

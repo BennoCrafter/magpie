@@ -22,7 +22,7 @@ export type Appearance = {
   magpie: boolean; // the idle magpie on the start screen
   celebrate: boolean; // confetti when something lands in the library
   posters: boolean; // TMDB posters on downloads
-  sideWidth: number; // px of the downloads column (column layout), dragged by its edge
+  sideWidth: number; // px of the downloads column or drawer, dragged by its edge
   searchLog: boolean; // a live log under the search of what each step fetched
   layout: Layout;
 };

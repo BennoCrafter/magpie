@@ -12,6 +12,7 @@ export function Modal(props: {
   side?: "center" | "right";
   class?: string;
   modal?: boolean;
+  width?: number; // px of the sheet, for one the user resizes
 }) {
   const sheet = () => props.side === "right";
   return (
@@ -20,6 +21,7 @@ export function Modal(props: {
         <Dialog.Overlay class="anim-fade fixed inset-0 z-40 bg-black/40 backdrop-blur-[2px]" />
         <div class={`fixed inset-0 z-40 flex ${sheet() ? "justify-end" : "items-center justify-center p-4"}`}>
           <Dialog.Content
+            style={sheet() && props.width ? { width: `min(${props.width}px, 100vw)` } : undefined}
             class={`surface flex flex-col border border-line shadow-card outline-none ${
               sheet()
                 ? "anim-sheet h-full w-[min(440px,100vw)] border-y-0 border-r-0"
