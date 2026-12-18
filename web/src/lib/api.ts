@@ -66,7 +66,7 @@ export type PluginOption = {
   secret: boolean;
   min: number | null;
   max: number | null;
-  suggest: boolean; // values to pick from: api.suggestions
+  suggest: boolean; // values to pick from: api.suggestions; a list option shows them as switches
   choices: [value: string, label: string][];
   more: boolean; // rarely needed: under "More options"
 };
@@ -200,7 +200,8 @@ export const api = {
   plugins: () => call<PluginInfo[]>("/api/plugins"),
   allIndexers: () => call<Indexer[]>("/api/indexers?all=1"),
   // target: a plugin "kind.name" with its unsaved option values, or an unsaved indexer source
-  suggestions: (target: Draft, option: string) => call<string[]>("/api/settings/suggestions", { ...target, option }),
+  suggestions: (target: Draft, option: string) =>
+    call<(string | [value: string, label: string])[]>("/api/settings/suggestions", { ...target, option }),
   folders: (downloads: string, library: string) =>
     call<FolderStatus>(`/api/settings/folders?${new URLSearchParams({ downloads, library })}`),
   test: (target: Draft) => call<{ text: string }>("/api/settings/test", target),

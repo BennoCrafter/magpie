@@ -5,9 +5,11 @@ import pytest
 from magpie import plugins
 from magpie.models import Query, Release
 from magpie.plugins.indexers import torznab
+from magpie.plugins.mediaservers import jellyfin
 from magpie.plugins.services import llm
 
 real_guess = llm.guess  # conftest replaces it in every test
+real_updated = jellyfin.Jellyfin.updated  # this too
 
 FEED = """<?xml version="1.0"?>
 <rss xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>
@@ -73,3 +75,36 @@ def test_prowlarr_links_for_the_client():
     assert p.url_for_client("magnet:?xt=abc") == "magnet:?xt=abc"
     p = Prowlarr({"id": "p", "name": "P", "options": {"url": "http://pr:9696", "url_for_client": ""}})
     assert p.url_for_client("http://pr:9696/1/download") == "http://pr:9696/1/download"
+
+
+def test_jellyfin_runs_the_chosen_tasks(monkeypatch: pytest.MonkeyPatch):
+    sent = []
+
+    def fake(url, data=None, headers=None):
+        sent.append((url, data))
+        return [
+            {"Key": "RefreshLibrary", "Id": "a", "Name": "Scan"},
+            {"Key": "TaskExtractMediaSegments", "Id": "b", "Name": "Segments"},
+            {"Key": "RefreshTrickplayImages", "Id": "c", "Name": "Trickplay"},
+        ]
+
+    monkeypatch.setattr(jellyfin, "request", fake)
+    monkeypatch.setattr(jellyfin.Jellyfin, "updated", real_updated)
+    j = jellyfin.Jellyfin(
+        {
+            "url": "http://jf",
+            "key": "k",
+            "tasks": ["TaskExtractMediaSegments", "Gone", "RefreshTrickplayImages"],
+            "tasks_delay": 0.2,
+        }
+    )
+    assert ("TaskExtractMediaSegments", "Segments") in j.suggestions("tasks")
+    j.updated(["shows/A/S01E01.mkv"], added=False)  # deleted: nothing to run
+    assert j._timer is None
+    j.updated(["shows/A/S01E01.mkv"])
+    j.updated(["shows/A/S01E02.mkv"])  # replaces the first timer: the tasks run once
+    j._timer.join()
+    ran = [u for u, d in sent if "/Running/" in u]
+    assert ran == ["http://jf/ScheduledTasks/Running/b", "http://jf/ScheduledTasks/Running/c"]
+    changes = [d["Updates"][0]["UpdateType"] for u, d in sent if u.endswith("/Library/Media/Updated")]
+    assert changes == ["Deleted", "Created", "Created"]

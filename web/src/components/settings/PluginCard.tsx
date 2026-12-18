@@ -186,12 +186,32 @@ function OptionControl(props: {
   target: () => Draft;
 }) {
   const o = () => props.option;
-  const kind = () => (o().choices.length ? "choice" : Array.isArray(o().default) ? "list" : typeof o().default === "object" ? "map" : typeof o().default);
-  const [suggestions, setSuggestions] = createSignal<string[]>([]);
+  const kind = () =>
+    o().choices.length
+      ? "choice"
+      : Array.isArray(o().default)
+        ? o().suggest
+          ? "checks"
+          : "list"
+        : typeof o().default === "object"
+          ? "map"
+          : typeof o().default;
+  // [value, label]; a plugin may suggest plain values
+  const [suggestions, setSuggestions] = createSignal<[string, string][]>([]);
   // asked when the field gets focus, so opening Settings doesn't call every service
   const loadSuggestions = () => {
-    if (o().suggest) api.suggestions(props.target(), o().key).then(setSuggestions, () => setSuggestions([]));
+    if (o().suggest)
+      api.suggestions(props.target(), o().key).then(
+        (s) => setSuggestions(s.map((v) => (typeof v === "string" ? [v, v] : v))),
+        () => setSuggestions([]),
+      );
   };
+  onSettled(() => {
+    if (kind() === "checks") loadSuggestions(); // switches have nothing to focus first
+  });
+  const checked = () => props.value as string[];
+  // ticked values the service doesn't list (it's offline, or the thing is gone) stay visible, so saving keeps them
+  const checks = () => [...suggestions(), ...checked().filter((v) => !suggestions().some(([s]) => s === v)).map((v): [string, string] => [v, v])];
   const listId = () => `suggest-${o().key}-${Math.random().toString(36).slice(2, 7)}`;
   const id = listId();
   return (
@@ -232,9 +252,23 @@ function OptionControl(props: {
         />
         <Show when={o().suggest}>
           <datalist id={id}>
-            <For each={suggestions()}>{(s) => <option value={s} />}</For>
+            <For each={suggestions()}>{([value, label]) => <option value={value} label={label === value ? undefined : label} />}</For>
           </datalist>
         </Show>
+      </Show>
+      <Show when={kind() === "checks"}>
+        <div class="max-h-64 overflow-y-auto">
+          <For each={checks()}>
+            {([value, label]) => (
+              <Switch
+                checked={checked().includes(value)}
+                onChange={(on) => props.onChange(on ? [...checked(), value] : checked().filter((v) => v !== value))}
+              >
+                {label}
+              </Switch>
+            )}
+          </For>
+        </div>
       </Show>
       <Show when={kind() === "list" || kind() === "map"}>
         <textarea

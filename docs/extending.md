@@ -12,7 +12,7 @@ validates and saves them for you. No UI code.
 | --- | --- | --- | --- |
 | indexer | `IndexerBackend` | `indexers/prowlarr.py`, `torznab.py` | `indexers()`, `search(query, indexer_id)`; each source in Settings is one instance |
 | download client | `DownloadClient` | `clients/qbittorrent.py`, `demo.py` | `add`, `torrents`, `files`, `delete`, `local_dir` |
-| media server | `MediaServer` | `mediaservers/jellyfin.py` | `updated(paths)`: tell it about new files |
+| media server | `MediaServer` | `mediaservers/jellyfin.py` | `updated(paths, added)`: tell it about new or deleted files |
 | recognizer | `Recognizer` | `recognizers/guessit.py`, `languages.py` | `recognize(title)`: fields for `Release.meta` |
 | scorer | `Scorer` | `scorers/health.py`, `source.py`... | `score(release, query)`: points for Best match |
 | filter | `Filter` | `filters/builtin.py` | `field` (a `Release.meta` key) and `choices()` |
@@ -28,7 +28,7 @@ validates and saves them for you. No UI code.
    - `env="NAME"`: the first-run value comes from that environment variable
    - `secret=True`: keys and passwords, never sent to the browser
    - `min=`/`max=`: clamp numbers; `choices=((value, label), ...)`: a dropdown
-   - `suggest=True`: offer the values of the plugin's `suggestions(key)` (see the LLM's model list)
+   - `suggest=True`: offer the values of the plugin's `suggestions(key)` (see the LLM's model list), or `(value, label)` pairs; a list option shows them as switches (see Jellyfin's tasks)
    - `more=True`: rarely needed, shown under "More options"
 3. Read options with `self.opt("key")` when you need them, never at import, so changes in Settings apply at once.
 4. Something that talks to another service sets `connection = True` (its card gets Save/Discard and a Test button)

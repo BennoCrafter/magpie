@@ -85,8 +85,9 @@ class Plugin:
             return self._config[key]
         return next(o.initial() for o in self.options if o.key == key)
 
-    def suggestions(self, key: str) -> list[str]:
-        """Values to offer for an option with suggest=True."""
+    def suggestions(self, key: str) -> list[str] | list[tuple[str, str]]:
+        """Values to offer for an option with suggest=True, or (value, label) pairs. A list option shows them as
+        checkboxes."""
         return []
 
     def test(self) -> str:

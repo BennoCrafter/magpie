@@ -38,9 +38,9 @@ class Library:
                 break
             d.rmdir()
 
-    def refresh(self, paths: list[str]) -> None:
+    def refresh(self, paths: list[str], added: bool = True) -> None:
         try:
-            plugins.mediaserver().updated(paths)
+            plugins.mediaserver().updated(paths, added)
         except (
             Exception
         ) as e:  # files are in place either way; the media server's scheduled scan finds them later

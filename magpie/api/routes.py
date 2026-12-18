@@ -46,7 +46,7 @@ def test(body: dict) -> dict:
         raise ValueError(f"{p.label}: {e}") from e
 
 
-def suggestions(body: dict) -> list[str]:
+def suggestions(body: dict) -> list:
     """Values to offer for an option, like the models an LLM provider has; [] when it can't be asked."""
     p = draft(body)
     try:

@@ -64,7 +64,7 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
     )
     monkeypatch.setattr(tmdb, "seasons", lambda _id: 2)
     monkeypatch.setattr(llm, "guess", lambda text, prompt=None: None)
-    monkeypatch.setattr(Jellyfin, "updated", lambda self, paths: out["mediaserver"].extend(paths))
+    monkeypatch.setattr(Jellyfin, "updated", lambda self, paths, added=True: out["mediaserver"].extend(paths))
 
     def send(url, card, avatar_url=None):
         out["discord"].append(json.dumps(discord.message(card)))

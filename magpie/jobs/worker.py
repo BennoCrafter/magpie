@@ -120,7 +120,7 @@ class Worker:
         j = self.jobs.get(job_id)
         for rel in j["linked"] or []:
             self.library.remove(rel)
-        self.library.refresh(j["linked"] or [])
+        self.library.refresh(j["linked"] or [], added=False)
         self.jobs.update(job_id, linked=[], status="cancelled" if j["cleaned"] else "review")
 
     def test_webhook(self, url: str | None) -> None:

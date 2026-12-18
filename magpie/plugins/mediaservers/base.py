@@ -9,8 +9,8 @@ class MediaServer(Plugin):
     section = "downloads"
     connection = True
 
-    def updated(self, paths: list[str]) -> None:
-        """paths: relative to the library folder."""
+    def updated(self, paths: list[str], added: bool = True) -> None:
+        """paths: relative to the library folder. added: False when they were deleted."""
         raise NotImplementedError
 
     def link(self, kind: str, tmdb_id: int) -> str | None:
