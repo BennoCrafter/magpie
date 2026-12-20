@@ -6,7 +6,7 @@ import re
 
 import anthropic
 
-from magpie import plugins
+from magpie import app, plugins
 from magpie.net import request
 from magpie.plugins.core import Option, register
 from magpie.plugins.services.base import Service
@@ -161,7 +161,14 @@ Search: {text}
 Which movie or TV show do they most likely mean? Reply with JSON only: {{"title": "its official title"}}"""
 
 
+def on() -> bool:
+    """Switched on in Settings; off means never asked."""
+    return app.settings.plugin("service", "llm")["enabled"]
+
+
 def guess(text: str, prompt: str = IDENTIFY) -> dict | None:
+    if not on():
+        return None
     try:
         answer = plugins.get("service", "llm").ask(prompt.format(text=text))
         # thinking models may wrap the JSON in prose or <think> blocks

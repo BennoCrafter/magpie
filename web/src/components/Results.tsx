@@ -13,6 +13,7 @@ const [added, setAdded] = createSignal<ReadonlySet<string>>(new Set());
 
 /** Long searches (slow trackers) get the GIF; short ones only ever see the skeleton. */
 const SLOW_MS = 3000;
+const CHECK_SHOW_MS = 600; // a spelling check that answers quickly shows no banner, so it doesn't flash
 
 export function Results() {
   const [slow, setSlow] = createSignal(false);
@@ -22,14 +23,21 @@ export function Results() {
     const timer = setTimeout(() => setSlow(true), SLOW_MS);
     return () => clearTimeout(timer);
   });
+  const [shown, setShown] = createSignal("");
+  createEffect(checking, (by) => {
+    setShown("");
+    if (!by) return;
+    const timer = setTimeout(() => setShown(by), CHECK_SHOW_MS);
+    return () => clearTimeout(timer);
+  });
   return (
     <>
-      <Show when={checking() || fixed()}>
+      <Show when={shown() || (!checking() && fixed())}>
         <p class="mt-3 flex items-center gap-1.5 text-sm text-muted">
-          <Icon name="sparkle" class={`size-3.5 shrink-0 text-primary ${checking() ? "animate-pulse" : ""}`} />
+          <Icon name="sparkle" class={`size-3.5 shrink-0 text-primary ${shown() ? "animate-pulse" : ""}`} />
           <Show
             when={!checking() && fixed()}
-            fallback={<span>{checking() === "LLM" ? "Asking the LLM…" : `Checking the spelling with ${checking()}…`}</span>}
+            fallback={<span>{shown() === "LLM" ? "Asking the LLM…" : `Checking the spelling with ${shown()}…`}</span>}
           >
             {(f) => (
               <span>

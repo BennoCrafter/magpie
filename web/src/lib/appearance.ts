@@ -24,6 +24,7 @@ export type Appearance = {
   posters: boolean; // TMDB posters on downloads
   sideWidth: number; // px of the downloads column or drawer, dragged by its edge
   searchLog: boolean; // a live log under the search of what each step fetched
+  advanced: boolean; // Settings shows the fine-tuning groups too
   layout: Layout;
 };
 
@@ -47,6 +48,7 @@ export const DEFAULTS: Appearance = {
   posters: true,
   sideWidth: 420,
   searchLog: false,
+  advanced: false,
   layout: "drawer",
 };
 

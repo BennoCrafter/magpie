@@ -34,6 +34,7 @@ class Jellyfin(MediaServer):
             "",
             'The address of Jellyfin in your browser, for "Open in Jellyfin" on a download. Empty: the URL above.',
             env="JELLYFIN_PUBLIC_URL",
+            more=True,
         ),
         Option(
             "library",
@@ -53,6 +54,7 @@ class Jellyfin(MediaServer):
             "Jellyfin tasks magpie starts once new files are in, e.g. Mediensegmente scannen for skip buttons. "
             "None ticked: off.",
             suggest=True,
+            more=True,
         ),
         Option(
             "tasks_delay",

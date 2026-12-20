@@ -1,5 +1,6 @@
 // Settings, as the dialog and as its own page (#settings/<section>): a sidebar of sections grouped into areas, with
 // links to the groups of the open section, and a search over every setting that shows the matching rows in place.
+// Fine-tuning groups (advanced) hide until "Show advanced settings" is on; the search still finds them.
 // Plugin cards land in a section by what the plugin declares, so a new plugin shows up without UI code here.
 import { createSignal, For, Match, onSettled, Show, Switch as SwitchCase, snapshot } from "solid-js";
 import type { JSX } from "@solidjs/web";
@@ -22,7 +23,7 @@ import { catalog, change, draft, hasUnsaved, loadDraft, matches, query, save, sa
 import { Card, Row, TestResult } from "./ui";
 
 type CardDef = { id: string; text: () => string; render: () => JSX.Element };
-type Group = { id: string; title: string; cards: () => CardDef[] };
+type Group = { id: string; title: string; cards: () => CardDef[]; advanced?: boolean };
 type SectionDef = { id: string; label: string; icon: IconName; area: string; groups: Group[] };
 
 const POLICIES: { value: LinkPolicy; label: string }[] = [
@@ -32,6 +33,7 @@ const POLICIES: { value: LinkPolicy; label: string }[] = [
 ];
 const REPO = "https://github.com/BennoCrafter/magpie";
 const GUIDE = `${REPO}/blob/main/docs/extending.md`;
+const OWN = "\0own"; // the "add your own" entry of a plugin choice: opens the guide instead of choosing
 const EVENTS: { key: Event; label: string }[] = [
   { key: "review", label: "A download needs review" },
   { key: "stalled", label: "A download stalls" },
@@ -52,7 +54,11 @@ const chosen = (kind: "client" | "mediaserver", title: string, description: stri
   const choice = core(`${kind}-choice`, `${title} ${description} ${all.map((p) => p.label).join(" ")}`, () => (
     <Card id={`${kind}-choice`} title={title} description={description}>
       <Row label="Use">
-        <Select options={all.map((p) => ({ value: p.name, label: p.label }))} value={draft.use[kind]} onChange={(v) => change((s) => (s.use[kind] = v), part("use"))} />
+        <Select
+          options={[...all.map((p) => ({ value: p.name, label: p.label })), ...(kind === "client" ? [{ value: OWN, label: "Not there? Add your own…" }] : [])]}
+          value={draft.use[kind]}
+          onChange={(v) => (v === OWN ? window.open(GUIDE, "_blank", "noopener") : change((s) => (s.use[kind] = v), part("use")))}
+        />
       </Row>
     </Card>
   ));
@@ -144,14 +150,15 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
               </Card>
             )),
             core("custom-filters", `your own filters custom words hide only webrip web dl cam ${(draft.custom_filters ?? []).map((f) => `${f.name} ${f.words.join(" ")}`).join(" ")}`, () => <CustomFilters />),
-            ...pluginsWhere((p) => p.kind === "filter")(),
           ],
         },
-        { id: "best-match", title: "Best match", cards: pluginsWhere((p) => p.kind === "scorer") },
-        { id: "recognizing", title: "Recognizing releases", cards: pluginsWhere((p) => p.kind === "recognizer") },
+        { id: "filter-kinds", title: "Filter kinds", cards: pluginsWhere((p) => p.kind === "filter"), advanced: true },
+        { id: "best-match", title: "Best match", cards: pluginsWhere((p) => p.kind === "scorer"), advanced: true },
+        { id: "recognizing", title: "Recognizing releases", cards: pluginsWhere((p) => p.kind === "recognizer"), advanced: true },
         {
           id: "behaviour",
           title: "Search behaviour",
+          advanced: true,
           cards: () => [
             ...pluginsWhere((p) => p.kind === "service" && p.section === "search")(),
             core("indexer-list", "indexer list refresh reload minutes keep ask prowlarr again", () => (
@@ -174,7 +181,7 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
         { id: "client", title: "Download client", cards: () => chosen("client", "Download client", "Who downloads the torrents you pick. Demo downloads nothing and is for trying magpie out.") },
         { id: "mediaserver", title: "Media server", cards: () => chosen("mediaserver", "Media server", "The app that shows your library. magpie tells it about new files, so they show up right away.") },
         { id: "folders", title: "Folders", cards: () => [core("service.library", "folders downloads library path disk free space hardlink same disk", () => <Folders />)] },
-        { id: "video", title: "What counts as a video", cards: pluginsWhere((p) => p.kind === "service" && p.name === "video") },
+        { id: "video", title: "What counts as a video", cards: pluginsWhere((p) => p.kind === "service" && p.name === "video"), advanced: true },
       ],
     },
     {
@@ -185,7 +192,7 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
       groups: [
         { id: "tmdb", title: "TMDB", cards: pluginsWhere((p) => p.name === "tmdb") },
         { id: "llm", title: "LLM", cards: pluginsWhere((p) => p.name === "llm") },
-        { id: "confidence", title: "Confidence", cards: pluginsWhere((p) => p.name === "confidence") },
+        { id: "confidence", title: "Confidence", cards: pluginsWhere((p) => p.name === "confidence"), advanced: true },
       ],
     },
     {
@@ -257,6 +264,8 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
     const rest = () => catalog().filter((p) => p.section === s.id && !placed(s).has(refOf(p)) && p.kind !== "client" && p.kind !== "mediaserver" && p.kind !== "indexer").map(plugin);
     return [...s.groups, { id: "other", title: "More", cards: rest }];
   };
+  const shownGroups = (s: SectionDef) => groupsOf(s).filter((g) => appearance.advanced || !g.advanced);
+  const hiddenGroups = (s: SectionDef) => (appearance.advanced ? [] : groupsOf(s).filter((g) => g.advanced && g.cards().length));
   const current = () => sections.find((s) => s.id === props.section) ?? sections[0];
   const areas = [...new Set(sections.map((s) => s.area))];
   const results = () =>
@@ -343,9 +352,9 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
                         <Icon name={s.icon} class="size-4 shrink-0" />
                         {s.label}
                       </button>
-                      <Show when={!query() && current().id === s.id && s.groups.length > 1}>
+                      <Show when={!query() && current().id === s.id && shownGroups(s).filter((g) => g.cards().length).length > 1}>
                         <div class="ml-4 flex flex-col border-l border-line pl-2 max-sm:hidden">
-                          <For each={groupsOf(s).filter((g) => g.cards().length)}>
+                          <For each={shownGroups(s).filter((g) => g.cards().length)}>
                             {(g) => (
                               <button type="button" onClick={() => jump(g.id)} class="cursor-pointer rounded px-2 py-1 text-left text-xs text-muted hover:text-fg">
                                 {g.title}
@@ -361,6 +370,11 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
             )}
           </For>
         </nav>
+        <div class="px-2 max-sm:hidden">
+          <Switch checked={appearance.advanced} onChange={(v) => setAppearance((s) => { s.advanced = v; })}>
+            <span class="text-sm text-muted">Show advanced settings</span>
+          </Switch>
+        </div>
         <a
           href={GUIDE}
           target="_blank"
@@ -388,7 +402,18 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
             when={query()}
             fallback={
               <div class="space-y-6">
-                <For each={groupsOf(current())}>{(g) => groupBlock(g, g.cards)}</For>
+                <For each={shownGroups(current())}>{(g) => groupBlock(g, g.cards)}</For>
+                <Show when={hiddenGroups(current()).length}>
+                  <button
+                    type="button"
+                    onClick={() => setAppearance((s) => { s.advanced = true; })}
+                    class="flex w-full cursor-pointer items-center gap-2 rounded-xl border border-dashed border-line px-4 py-3 text-left text-xs text-muted hover:text-fg"
+                  >
+                    <Icon name="settings" class="size-4 shrink-0" />
+                    <span class="min-w-0 flex-1">Advanced: {hiddenGroups(current()).map((g) => g.title).join(", ")}</span>
+                    <span class="font-medium">Show</span>
+                  </button>
+                </Show>
               </div>
             }
           >

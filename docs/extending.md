@@ -1,7 +1,7 @@
 # Writing your own plugin
 
-Most indexers need no code: **Search → Indexers → Add indexer → Torznab** covers Jackett, NZBHydra, single Prowlarr
-indexers and every tracker with a Torznab feed. Write a plugin when a site has its own API, or to rank, filter or read
+Most indexers need no code: **Search → Indexers → Add indexer** has Jackett and NZBHydra2 ready, and **Other Torznab feed** covers
+every tracker with a Torznab feed. Write a plugin when a site has its own API, or to rank, filter or read
 releases your way.
 
 Everything swappable lives in `magpie/plugins/`. Each kind has a folder with its base class in `base.py` next to the

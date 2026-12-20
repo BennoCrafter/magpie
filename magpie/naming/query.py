@@ -39,7 +39,7 @@ def clean_query(text: str, step: Callable[[str], None] = lambda by: None) -> dic
     matches, by = candidates(title), "TMDB"
     if len(title) >= 3 and (not matches or closeness(title, matches[0]) < SURE) and (hit := fuzzy(title)):
         matches, by = [hit] + [m for m in matches if m["id"] != hit["id"]], "fuzzy match"
-    elif len(title) >= 3 and (not matches or closeness(title, matches[0]) < SURE):
+    elif len(title) >= 3 and (not matches or closeness(title, matches[0]) < SURE) and llm.on():
         step("LLM")
         g = llm.guess(title, llm.SPELL)
         # a guess that looks nothing like the search is made up ("zzqxw" -> "The Mandalorian")

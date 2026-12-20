@@ -1,9 +1,10 @@
-// Search → Indexers: the sources searched together (Prowlarr, Torznab feeds...), each with its own options, Test and
+// Search → Indexers: the sources searched together, added from a menu of types and Torznab presets (Prowlarr, Jackett...), each with its own options, Test and
 // on/off; Prowlarr's own indexers can be switched off one by one. The whole list saves together, like a connection.
+import { DropdownMenu } from "@kobalte/core/dropdown-menu";
 import { createEffect, createSignal, createStore, For, onSettled, Show, snapshot } from "solid-js";
 import { api, type Indexer, type PluginInfo, type Source } from "../../lib/api";
 import { settings } from "../../state/settings";
-import { Button } from "../ui/Button";
+import { Button, buttonClass } from "../ui/Button";
 import { confirm } from "../ui/confirm";
 import { Icon } from "../ui/Icon";
 import { inputClass } from "../ui/Field";
@@ -11,6 +12,13 @@ import { Switch } from "../ui/Switch";
 import { OnOff, OptionRows } from "./PluginCard";
 import { catalog, markUnsaved, matches, query, same, save, setDraft, tracked } from "./state";
 import { Card, Hl, TestResult, UnsavedBar } from "./ui";
+
+// Torznab feeds "Add indexer" offers in place of plain Torznab; Jackett and NZBHydra2 with their usual address filled in
+const PRESETS: { type: string; label: string; hint: string; options?: Record<string, unknown> }[] = [
+  { type: "torznab", label: "Jackett", hint: "All of Jackett's indexers in one feed", options: { url: "http://localhost:9117/api/v2.0/indexers/all/results/torznab/api" } },
+  { type: "torznab", label: "NZBHydra2", hint: "NZBHydra2's Torznab feed", options: { url: "http://localhost:5076/torznab/api" } },
+  { type: "torznab", label: "Other Torznab feed", hint: "Any tracker with a Torznab feed" },
+];
 
 const strip = (s: Source): Source => {
   const { secrets_set, ...rest } = s;
@@ -23,7 +31,7 @@ export function Indexers(props: { onGuide: () => void }) {
   const [edit, setEdit] = createStore<{ list: Source[] }>({ list: [] });
   const [ready, setReady] = createSignal(false);
   const [open, setOpen] = createSignal<number | null>(null);
-  const [adding, setAdding] = createSignal(false);
+  let trigger!: HTMLButtonElement;
   const [busy, setBusy] = createSignal(false);
   const [error, setError] = createSignal("");
   const [found, setFound] = createSignal<Indexer[]>([]);
@@ -53,13 +61,20 @@ export function Indexers(props: { onGuide: () => void }) {
   };
   createEffect(dirty, (d) => markUnsaved("sources", d ? commit : null));
 
-  const add = (type: PluginInfo) => {
-    const options = Object.fromEntries(type.options.map((o) => [o.key, o.default]));
+  // every indexer type (Prowlarr, your own...), with Torznab replaced by its presets
+  const choices = () => [
+    ...types()
+      .filter((t) => !PRESETS.some((p) => p.type === t.name))
+      .map((t) => ({ type: t.name, label: t.label, hint: t.description })),
+    ...PRESETS.filter((p) => types().some((t) => t.name === p.type)),
+  ];
+  const add = (choice: (typeof PRESETS)[number]) => {
+    const type = types().find((t) => t.name === choice.type)!;
+    const options = { ...Object.fromEntries(type.options.map((o) => [o.key, o.default])), ...choice.options };
     setEdit((s) => {
-      s.list.push({ id: "", type: type.name, name: type.label, enabled: true, options, disabled: [] });
+      s.list.push({ id: "", type: type.name, name: choice.label, enabled: true, options, disabled: [] });
     });
-    setOpen(edit.list.length);
-    setAdding(false);
+    setOpen(edit.list.length - 1);
   };
 
   return (
@@ -102,36 +117,36 @@ export function Indexers(props: { onGuide: () => void }) {
           )}
         </For>
       </ul>
-      <div class="flex flex-wrap items-center gap-2 pb-3">
-        <Show
-          when={adding()}
-          fallback={
-            <Button size="sm" onClick={() => setAdding(true)}>
-              <Icon name="plus" class="size-3.5" /> Add indexer
-            </Button>
-          }
-        >
-          <span class="text-xs text-muted">Kind:</span>
-          <For each={types()}>
-            {(t) => (
-              <Button size="sm" variant="soft" onClick={() => add(t)} title={t.description}>
-                {t.label}
-              </Button>
-            )}
-          </For>
-          <Button size="sm" variant="ghost" onClick={() => setAdding(false)}>
-            Cancel
-          </Button>
-        </Show>
-      </div>
-      <div class="mb-3 flex flex-wrap items-center gap-3 rounded-lg border border-dashed border-line px-3 py-2.5 text-xs text-muted">
-        <Icon name="code" class="size-4 shrink-0" />
-        <span class="min-w-0 flex-1">
-          A site with its own API, not Torznab? An indexer is a small Python plugin, and Settings draws its options for you.
-        </span>
-        <Button size="sm" variant="ghost" onClick={props.onGuide}>
-          How to write one
-        </Button>
+      <div class="pb-3">
+        <DropdownMenu gutter={4} placement="bottom-start">
+          <DropdownMenu.Trigger ref={trigger} class={buttonClass("default", "sm")}>
+            <Icon name="plus" class="size-3.5" /> Add indexer
+          </DropdownMenu.Trigger>
+          <DropdownMenu.Portal>
+            <DropdownMenu.Content
+              // the trigger toggles the menu itself; without this, the outside-press closes it and the click reopens it
+              onPointerDownOutside={(e) => trigger.contains(e.target as Node) && e.preventDefault()}
+              class="anim-pop z-50 min-w-[240px] rounded-xl border border-line bg-panel p-1 shadow-card outline-none"
+            >
+              <For each={choices()}>
+                {(c) => (
+                  <DropdownMenu.Item onSelect={() => add(c)} class="cursor-pointer rounded-lg px-2.5 py-2 outline-none data-[highlighted]:bg-hover">
+                    <div class="text-sm">{c.label}</div>
+                    <div class="text-xs text-muted">{c.hint}</div>
+                  </DropdownMenu.Item>
+                )}
+              </For>
+              <DropdownMenu.Separator class="my-1 border-line" />
+              <DropdownMenu.Item onSelect={props.onGuide} class="flex cursor-pointer gap-2.5 rounded-lg px-2.5 py-2 outline-none data-[highlighted]:bg-hover">
+                <Icon name="code" class="mt-0.5 size-4 shrink-0 text-muted" />
+                <div>
+                  <div class="text-sm">Not there? Add your own</div>
+                  <div class="text-xs text-muted">An indexer is a small Python plugin</div>
+                </div>
+              </DropdownMenu.Item>
+            </DropdownMenu.Content>
+          </DropdownMenu.Portal>
+        </DropdownMenu>
       </div>
     </Card>
   );

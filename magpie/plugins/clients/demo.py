@@ -27,7 +27,7 @@ class Demo(DownloadClient):
     connection = False
     options = (
         Option(
-            "find_peers", "Finding peers (s)", 3.0, "How long a new torrent waits before it starts.", min=0
+            "find_peers", "Finding peers (s)", 3.0, "How long a new torrent waits before it starts.", min=0, more=True
         ),
         Option(
             "download",
@@ -35,6 +35,7 @@ class Demo(DownloadClient):
             30.0,
             "How long the whole torrent takes; files finish one after another.",
             min=0,
+            more=True,
         ),
         Option(
             "seed",
@@ -42,6 +43,7 @@ class Demo(DownloadClient):
             40.0,
             "After this, the torrent counts as done seeding and magpie cleans it up.",
             min=0,
+            more=True,
         ),
     )
 
