@@ -14,22 +14,22 @@ from magpie.plugins.services.base import Service
 class LibraryConfig(Service):
     name = "library"
     label = "Folders"
-    description = "magpie hardlinks finished files from the downloads folder into the library, so they take no extra space and stay after the download is deleted."
+    description = "magpie hardlinks finished files from the downloads folder into the library. They take no extra space and stay when the download is deleted."
     section = "downloads"
     options = (
         Option(
             "downloads",
             "Downloads folder",
             "/media/downloads",
-            "Where the download client's files are, as magpie sees them (inside magpie's container: /media/downloads "
-            "in the default compose.yml). Must be on the same disk as the library, or hardlinks fail.",
+            "Where the download client's files are, as magpie sees them (/media/downloads in the default "
+            "compose.yml). It has to be on the same disk as the library.",
             env="DOWNLOADS",
         ),
         Option(
             "library",
             "Library folder",
             "/media/library",
-            "The media server's library as magpie sees it; magpie puts shows/ and movies/ in here.",
+            "The media server's library as magpie sees it. The shows, movies and rule folders go in here.",
             env="LIBRARY",
         ),
     )
@@ -64,10 +64,49 @@ def folders(downloads: str, library: str) -> dict:
 
 
 @register
+class Layout(Service):
+    name = "layout"
+    label = "Library layout"
+    description = "The folders and file names magpie uses in your library."
+    section = "downloads"
+    options = (
+        Option("shows", "Shows folder", "shows", "Inside the library folder, like shows or TV/Series."),
+        Option("movies", "Movies folder", "movies", "Inside the library folder, like movies."),
+        Option(
+            "episode_template",
+            "Episode names",
+            "{title} ({year}) [tmdbid-{tmdbid}]/Season {season:02}/{title} ({year}) {tag}",
+            "Show folder / season folder / file name.",
+        ),
+        Option(
+            "movie_template",
+            "Movie names",
+            "{title} ({year}) [tmdbid-{tmdbid}]/{title} ({year})",
+            "Movie folder / file name.",
+        ),
+    )
+
+    def check(self, config: dict) -> None:
+        from magpie.naming.plan import examples  # naming imports this module
+
+        for key, label in (("shows", "Shows folder"), ("movies", "Movies folder")):
+            subfolder(config[key], label)
+        examples(config)
+
+
+def subfolder(path: str, label: str = "Folder") -> str:
+    """A folder inside the library: "anime/" -> "anime"; nothing that leaves the library."""
+    path = path.strip().strip("/")
+    if not path or ".." in path.split("/") or path.startswith("~"):
+        raise ValueError(f"{label} has to be a folder inside the library, like anime or TV/Anime")
+    return path
+
+
+@register
 class VideoRules(Service):
     name = "video"
     label = "What counts as a video"
-    description = "Which files of a torrent go to the library. Samples, trailers and extras stay out."
+    description = "Which files of a torrent go into the library. Samples, trailers and extras stay out."
     section = "downloads"
     options = (
         Option(
@@ -87,7 +126,7 @@ class VideoRules(Service):
             "subtitles",
             "Subtitle extensions",
             [".srt", ".ass", ".ssa", ".sub", ".idx", ".vtt"],
-            "Subtitles go next to their episode, keeping their language (.deu.forced.srt).",
+            "Subtitles go next to their episode and keep their language, like .deu.forced.srt.",
             more=True,
         ),
         Option(
@@ -104,24 +143,24 @@ class VideoRules(Service):
 class Confidence(Service):
     name = "confidence"
     label = "How sure a match must be"
-    description = 'Each download gets a 0–100 score for how well its name matches the TMDB title. With "Add if the match is confident" (General), only high-confidence ones link on their own.'
+    description = 'Each download gets a score from 0 to 100 for how well its name matches the TMDB title. With "If the match is confident" under General, only sure matches go into the library on their own.'
     section = "matching"
     options = (
         Option(
             "high",
             "Sure match from",
             85,
-            'A score from here on is "high": an exact title with a year is 98.',
+            "An exact title with the right year scores 98.",
             min=0,
             max=100,
         ),
-        Option("medium", "Likely match from", 60, 'From here on "medium"; below is "low".', min=0, max=100),
+        Option("medium", "Likely match from", 60, "Anything lower counts as unsure.", min=0, max=100),
     )
 
 
 def lib(key: str):
-    """A setting of the library folders, what counts as a video, or the confidence levels."""
-    for name in ("library", "video", "confidence"):
+    """A setting of the library folders and layout, what counts as a video, or the confidence levels."""
+    for name in ("library", "layout", "video", "confidence"):
         cls = plugins.registry()["service"][name]
         if any(o.key == key for o in cls.options):
             return plugins.get("service", name).opt(key)

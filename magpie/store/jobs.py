@@ -5,7 +5,7 @@ import sqlite3
 import threading
 from pathlib import Path
 
-JSON_COLUMNS = ("match", "files", "linked", "notified")
+JSON_COLUMNS = ("match", "files", "linked", "notified", "categories")
 SCHEMA = """
 PRAGMA journal_mode=WAL;
 CREATE TABLE IF NOT EXISTS jobs (
@@ -14,9 +14,13 @@ CREATE TABLE IF NOT EXISTS jobs (
   progress REAL DEFAULT 0, speed REAL, eta INTEGER, state TEXT,
   match TEXT, files TEXT, confidence TEXT, confirmed INTEGER DEFAULT 0,
   linked TEXT,            -- JSON list of library paths this job created
-  error TEXT, notified TEXT DEFAULT '[]', stalled_since REAL, cleaned INTEGER DEFAULT 0, created REAL, finished REAL
+  error TEXT, notified TEXT DEFAULT '[]', stalled_since REAL, cleaned INTEGER DEFAULT 0, created REAL, finished REAL,
+  categories TEXT,        -- JSON list: the indexer's categories of the release, for the folder rules
+  target TEXT             -- the library folder it goes to (shows, movies, a rule's)
 );
 """
+# columns added since the first release; databases made before get them on start
+ADDED = ("categories TEXT", "target TEXT")
 
 
 class JobStore:
@@ -25,6 +29,11 @@ class JobStore:
         self._db = sqlite3.connect(file, check_same_thread=False, isolation_level=None)
         self._db.row_factory = sqlite3.Row
         self._db.executescript(SCHEMA)
+        for column in ADDED:
+            try:
+                self._db.execute(f"ALTER TABLE jobs ADD COLUMN {column}")
+            except sqlite3.OperationalError:  # already there
+                pass
 
     def _execute(self, sql: str, args: tuple) -> tuple[int | None, list[dict]]:
         with self._lock:

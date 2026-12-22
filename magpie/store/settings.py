@@ -8,6 +8,7 @@ from pathlib import Path
 
 from magpie import plugins
 from magpie.plugins.services import discord, pigeon
+from magpie.plugins.services.library import subfolder
 
 POLICIES = ("confident", "always", "never")
 EVENTS = ("review", "stalled", "failed", "added")
@@ -19,13 +20,15 @@ DEFAULTS = {
     "cleanup": True,  # delete the download once the client stops seeding it; the library copy stays
     # filters of your own: {name, words, hide}; hide: releases with one of the words go, else only those stay
     "custom_filters": [],
+    # library folders by release: {field: category | indexer, value, path}; the first that fits wins
+    "path_rules": [],
     "indexer_minutes": 10,  # how long the list of indexers is kept before asking again
     "public_url": "",
     "filters": {},  # default choice per filter
     "username": "",
     "password": "",
     "use": {"client": "qbittorrent", "mediaserver": "jellyfin"},
-    # indexer sources, all searched together: {id, type, name, enabled, options, disabled: [indexer ids]}
+    # indexer sources, all searched together: {id, type, name, enabled, options, disabled: [indexer ids], languages}
     "sources": [
         {
             "id": "prowlarr",
@@ -34,6 +37,7 @@ DEFAULTS = {
             "enabled": True,
             "options": {},
             "disabled": [],
+            "languages": {},
         }
     ],
     "plugins": {},  # "kind.name": {"enabled": bool, option: value}, only what differs from the defaults
@@ -166,6 +170,7 @@ class Settings:
             "stalled_hours": hours,
             "cleanup": bool(body.get("cleanup", old["cleanup"])),
             "custom_filters": clean_custom_filters(body.get("custom_filters", old["custom_filters"])),
+            "path_rules": clean_path_rules(body.get("path_rules", old["path_rules"])),
             "indexer_minutes": indexer_minutes,
             "notify": {e: bool(body.get("notify", old["notify"]).get(e, old["notify"][e])) for e in EVENTS},
             "public_url": str(body.get("public_url", old["public_url"])).strip().rstrip("/"),
@@ -236,6 +241,24 @@ def clean_custom_filters(body: object) -> list[dict]:
     return out
 
 
+RULE_FIELDS = ("category", "indexer")
+
+
+def clean_path_rules(body: object) -> list[dict]:
+    if not isinstance(body, list) or not all(isinstance(r, dict) for r in body):
+        raise ValueError("folder rules must be a list")
+    out = []
+    for r in body:
+        if r.get("field") not in RULE_FIELDS:
+            raise ValueError("a folder rule checks the category or the indexer")
+        value = str(r.get("value") or "").strip()
+        if value:
+            out.append(
+                {"field": r["field"], "value": value, "path": subfolder(str(r.get("path") or ""), value)}
+            )
+    return out
+
+
 def clean_options(cls: type, values: dict, before: dict) -> dict:
     """Validated stored options of a plugin; an empty secret keeps the stored one, defaults stay unsaved so the
     environment keeps setting them."""
@@ -271,6 +294,20 @@ def clean_source(src: dict, before: dict | None) -> dict:
         disabled = sorted({int(i) for i in src.get("disabled") or []})
     except (TypeError, ValueError):
         raise ValueError("disabled indexers must be ids") from None
+    languages = src.get("languages") or {}
+    if not isinstance(languages, dict) or not all(isinstance(v, list) for v in languages.values()):
+        raise ValueError("search languages must be lists per indexer")
+    languages = {
+        str(k): codes
+        for k, v in languages.items()
+        if (
+            codes := [
+                c
+                for c in dict.fromkeys(str(c).lower() for c in v)
+                if c == "original" or re.fullmatch("[a-z]{2}", c)
+            ]
+        )
+    }
     return {
         "id": str(src.get("id") or "").strip(),
         "type": cls.name,
@@ -278,4 +315,5 @@ def clean_source(src: dict, before: dict | None) -> dict:
         "enabled": bool(src.get("enabled", True)),
         "options": options,
         "disabled": disabled,
+        "languages": languages,  # indexer id -> title languages to search in; missing: from the indexer's own
     }

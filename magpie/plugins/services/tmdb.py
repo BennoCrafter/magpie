@@ -16,9 +16,7 @@ _cache = {}
 class Tmdb(Service):
     name = "tmdb"
     label = "TMDB"
-    description = (
-        "The movie database magpie checks every download against, for the right title, year and season count."
-    )
+    description = "The movie database magpie checks every download against for the right title, year and number of seasons."
     section = "matching"
     connection = True
     options = (
@@ -26,7 +24,7 @@ class Tmdb(Service):
             "key",
             "API key",
             "",
-            "Free at themoviedb.org → Settings → API. Without it, downloads can't be identified.",
+            "Free at themoviedb.org → Settings → API. Without a key, magpie can't tell what a download is.",
             env="TMDB_KEY",
             secret=True,
         ),
@@ -34,7 +32,7 @@ class Tmdb(Service):
             "cache_minutes",
             "Remember answers (min)",
             60,
-            "TMDB answers are kept this long to save requests.",
+            "How long magpie keeps TMDB's answers instead of asking again.",
             min=0,
             more=True,
         ),
@@ -84,6 +82,22 @@ def search(kind: str, query: str, year: int | None = None) -> list[dict]:
 
 def details(kind: str, tmdb_id: int) -> dict:
     return _title(get(f"{kind}/{tmdb_id}"), kind)
+
+
+def titles(kind: str, tmdb_id: int) -> dict[str, str]:
+    """The title by language: {"en": "The Shawshank Redemption", "de": "Die Verurteilten", "original": ...}."""
+    r = get(f"{kind}/{tmdb_id}", append_to_response="translations")
+    t = _title(r, kind)
+    out = {"en": t["title"], "original": t["original"] or t["title"]}
+    # the country of the language first: de-DE over de-AT
+    found = sorted(
+        r.get("translations", {}).get("translations", []),
+        key=lambda x: x["iso_3166_1"].lower() != x["iso_639_1"],
+    )
+    for x in found:
+        if name := x["data"].get("title") or x["data"].get("name"):
+            out.setdefault(x["iso_639_1"], name)
+    return out
 
 
 def seasons(tv_id: int) -> int:

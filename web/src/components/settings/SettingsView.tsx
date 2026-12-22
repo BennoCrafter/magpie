@@ -18,6 +18,7 @@ import { confirm } from "../ui/confirm";
 import { toast } from "../ui/toast";
 import { Folders } from "./Folders";
 import { Indexers } from "./Indexers";
+import { FolderRules, LibraryLayout } from "./Layout";
 import { PluginCard, refOf } from "./PluginCard";
 import { catalog, change, draft, hasUnsaved, loadDraft, matches, query, save, saveAll, setDraft, setQuery, status } from "./state";
 import { Card, Row, TestResult } from "./ui";
@@ -27,9 +28,9 @@ type Group = { id: string; title: string; cards: () => CardDef[]; advanced?: boo
 type SectionDef = { id: string; label: string; icon: IconName; area: string; groups: Group[] };
 
 const POLICIES: { value: LinkPolicy; label: string }[] = [
-  { value: "confident", label: "If the match is confident, else wait for review" },
+  { value: "confident", label: "When magpie is sure, otherwise ask me" },
   { value: "always", label: "Always, with the best guess" },
-  { value: "never", label: "Never on its own: wait until I approve" },
+  { value: "never", label: "Never, always ask me first" },
 ];
 const REPO = "https://github.com/BennoCrafter/magpie";
 const GUIDE = `${REPO}/blob/main/docs/extending.md`;
@@ -93,8 +94,8 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
           title: "When a download finishes",
           cards: () => [
             core("policy", "when a download finishes link policy confident review approve add library automatically", () => (
-              <Card id="policy" title="When a download finishes" description="magpie matches every download to a TMDB title. Decide when it may put the files into your library on its own.">
-                <Row label="Add to the library" hint="Unsure matches wait in the downloads list with the reason, until you approve or fix them.">
+              <Card id="policy" title="When a download finishes" description="magpie matches every download to a TMDB title. Choose when it may add the files to your library without asking.">
+                <Row label="Add to the library" hint="Downloads magpie isn't sure about wait in the downloads list, with the reason, until you approve or fix them.">
                   <Select options={POLICIES} value={draft.link_policy} onChange={(v) => change((s) => (s.link_policy = v as LinkPolicy), part("link_policy"))} />
                 </Row>
               </Card>
@@ -103,9 +104,9 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
               <Card
                 id="seeding"
                 title="After the download"
-                description="Finished files are hardlinked into the library: they take no extra space, and the torrent keeps seeding. How long it seeds is up to your download client's own share limits (in qBittorrent: Settings → BitTorrent → Seeding limits); magpie never changes them."
+                description="Files in the library are hardlinks, so they take no extra space while the torrent keeps seeding. How long it seeds is up to your download client's share limits (in qBittorrent under Settings → BitTorrent). magpie never changes them."
               >
-                <Row label="Delete the download when seeding ends" hint="Once the client stops the finished torrent, magpie removes it and its downloaded files. The library copy stays. Off: the torrent and files stay in the client.">
+                <Row label="Delete the download when seeding ends" hint="When the client stops seeding, magpie deletes the torrent and its downloaded files. The library copy stays. Turn this off to keep everything in the client.">
                   <Switch checked={draft.cleanup} onChange={(v) => change((s) => (s.cleanup = v), part("cleanup"))}>
                     <span class="sr-only">Delete the download when seeding ends</span>
                   </Switch>
@@ -113,8 +114,8 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
               </Card>
             )),
             core("stalled", "stalled downloads hours without progress no progress notification", () => (
-              <Card id="stalled" title="Stalled downloads" description="A download that makes no progress for a while gets a notification (Notifications → Tell me when).">
-                <Row label="Stalled after (hours)" hint="Rare releases can take a day to find peers; 6 hours is a good start.">
+              <Card id="stalled" title="Stalled downloads" description="magpie lets you know when a download makes no progress for a while (see Notifications).">
+                <Row label="Stalled after (hours)" hint="Rare releases can take a day to find peers. 6 hours is a good start.">
                   <input class={inputClass} type="number" min="0.5" step="0.5" aria-label="Stalled after (hours)" value={draft.stalled_hours} onChange={(e) => change((s) => (s.stalled_hours = Number(e.currentTarget.value)), part("stalled_hours"))} />
                 </Row>
               </Card>
@@ -135,7 +136,7 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
           title: "Filters",
           cards: () => [
             core("default-filters", `default filters ${filterDefs().map((f) => f.label).join(" ")} resolution language audio codec`, () => (
-              <Card id="default-filters" title="Default filters" description="Selected when the page opens; you can still change them for each search.">
+              <Card id="default-filters" title="Default filters" description="What the filters are set to when you open magpie. You can still change them for each search.">
                 <For each={filterDefs()}>
                   {(f) => (
                     <Row label={f.label}>
@@ -162,8 +163,8 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
           cards: () => [
             ...pluginsWhere((p) => p.kind === "service" && p.section === "search")(),
             core("indexer-list", "indexer list refresh reload minutes keep ask prowlarr again", () => (
-              <Card id="indexer-list" title="List of indexers" description="magpie remembers which indexers your sources have, instead of asking before every search.">
-                <Row label="Ask again after (minutes)" hint="0 asks before every search. Added an indexer in Prowlarr? Reload them next to the result counts.">
+              <Card id="indexer-list" title="List of indexers" description="magpie remembers which indexers your sources have, so it doesn't have to ask before every search.">
+                <Row label="Ask again after (minutes)" hint="0 asks before every search. After adding an indexer in Prowlarr, use “Reload indexers” next to the results.">
                   <input class={inputClass} type="number" min="0" step="1" aria-label="Ask again after (minutes)" value={draft.indexer_minutes} onChange={(e) => change((s) => (s.indexer_minutes = Number(e.currentTarget.value)), part("indexer_minutes"))} />
                 </Row>
               </Card>
@@ -178,9 +179,17 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
       icon: "download",
       area: "magpie",
       groups: [
-        { id: "client", title: "Download client", cards: () => chosen("client", "Download client", "Who downloads the torrents you pick. Demo downloads nothing and is for trying magpie out.") },
-        { id: "mediaserver", title: "Media server", cards: () => chosen("mediaserver", "Media server", "The app that shows your library. magpie tells it about new files, so they show up right away.") },
+        { id: "client", title: "Download client", cards: () => chosen("client", "Download client", "The app that downloads the torrents you pick. Demo downloads nothing and is only for trying magpie.") },
+        { id: "mediaserver", title: "Media server", cards: () => chosen("mediaserver", "Media server", "The app you watch your library in. magpie tells it about new files so they show up right away.") },
         { id: "folders", title: "Folders", cards: () => [core("service.library", "folders downloads library path disk free space hardlink same disk", () => <Folders />)] },
+        {
+          id: "layout",
+          title: "Library layout",
+          cards: () => [
+            core("service.layout", "library layout shows movies folder file names template naming jellyfin season episode tmdbid", () => <LibraryLayout />),
+            core("path-rules", `folder rules anime category indexer own folder library ${(draft.path_rules ?? []).map((r) => `${r.value} ${r.path}`).join(" ")}`, () => <FolderRules />),
+          ],
+        },
         { id: "video", title: "What counts as a video", cards: pluginsWhere((p) => p.kind === "service" && p.name === "video"), advanced: true },
       ],
     },
@@ -207,7 +216,7 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
           title: "Tell me when",
           cards: () => [
             core("events", `tell me when notify ${EVENTS.map((e) => e.label).join(" ")}`, () => (
-              <Card id="events" title="Tell me when" description="Which events send a Discord message.">
+              <Card id="events" title="Tell me when" description="Which events send you a message.">
                 <For each={EVENTS}>
                   {(e) => (
                     <Row label={e.label}>
@@ -242,7 +251,7 @@ export function SettingsView(props: { section: string; onSection: (id: string) =
           cards: () => [
             core("log", "search log show what a search is doing indexer answered guessed title typo", () => (
               <Card id="log" title="Search log" description="Kept in this browser only.">
-                <Row label="Show what a search is doing" hint="Under the filters: what each indexer answered, the guessed title and typo fixes.">
+                <Row label="Show what a search is doing" hint="Shows below the filters what each indexer answered, which title magpie guessed and which typos it fixed.">
                   <Switch checked={appearance.searchLog} onChange={(v) => setAppearance((s) => { s.searchLog = v; })}>
                     <span class="sr-only">Show the search log</span>
                   </Switch>
@@ -496,7 +505,7 @@ function CustomFilters() {
     <Card
       id="custom-filters"
       title="Your own filters"
-      description="Switches above the results that match words in the release name, like hiding every WEBRip or CAM. Write words the way names spell them; dots and dashes don't matter, so “web rip” also finds WEB.Rip."
+      description="Switches above the results that hide or keep releases by words in their name, like every WEBRip or CAM. Dots and dashes don't matter, so “web rip” also finds WEB.Rip."
     >
       <For each={list()}>
         {(f, i) => (
@@ -550,8 +559,8 @@ function Discord() {
     }
   };
   return (
-    <Card id="discord" title="Discord" description="magpie posts to Discord through a webhook (Channel settings → Integrations → Webhooks → New webhook → Copy URL), or through a pigeon server, which gives it its own channel.">
-      <Row label="Notification URL" hint="A Discord webhook, or pigeon's address like http://pigeon-notify:8080. Empty: no messages.">
+    <Card id="discord" title="Discord" description="magpie sends messages to Discord through a webhook, or through a pigeon server, which gives it its own channel. To get a webhook, open the channel settings in Discord and go to Integrations → Webhooks → New webhook → Copy URL.">
+      <Row label="Notification URL" hint="A Discord webhook, or pigeon's address like http://pigeon-notify:8080. Leave empty to turn messages off.">
         <input class={inputClass} placeholder="https://discord.com/api/webhooks/… or http://pigeon-notify:8080" aria-label="Notification URL" value={draft.discord_webhook} onChange={(e) => change((s) => (s.discord_webhook = e.currentTarget.value), part("discord_webhook"))} />
         <div class="mt-2 flex flex-wrap items-center gap-3">
           <Button size="sm" onClick={send}>
@@ -560,7 +569,7 @@ function Discord() {
           <TestResult result={test()} />
         </div>
       </Row>
-      <Row label="Link to this site" hint="The address you open magpie at, e.g. http://myserver:8014. Messages get buttons to the download here and to Jellyfin, and pigeon shows magpie's icon.">
+      <Row label="Link to this site" hint="The address you open magpie at, like http://myserver:8014. Messages then get buttons that open the download here or in Jellyfin.">
         <input class={inputClass} placeholder="http://myserver:8014" aria-label="Link to this site" value={draft.public_url} onChange={(e) => change((s) => (s.public_url = e.currentTarget.value), part("public_url"))} />
       </Row>
     </Card>
@@ -583,11 +592,11 @@ function Login() {
     location.reload();
   };
   return (
-    <Card id="login" title="Login" description="Protects magpie with a username and password; leave the username empty to turn the login off. Saved only with the button, so a half-typed name can't lock you out.">
+    <Card id="login" title="Login" description="Protects magpie with a username and password. Leave the username empty to turn the login off. Nothing is saved until you press the button, so a half-typed name can't lock you out.">
       <Row label="Username">
         <input class={inputClass} autocomplete="username" aria-label="Username" value={draft.username} onInput={(e) => setDraft((s) => { s.username = e.currentTarget.value; })} />
       </Row>
-      <Row label="New password" hint="Changing it signs every other browser out.">
+      <Row label="New password" hint="Changing it signs out every other browser.">
         <input class={inputClass} type="password" autocomplete="new-password" placeholder="unchanged" aria-label="New password" value={draft.password} onInput={(e) => setDraft((s) => { s.password = e.currentTarget.value; })} />
       </Row>
       <div class="flex gap-2 pb-2">
@@ -625,7 +634,7 @@ function Backup() {
     }
   };
   return (
-    <Card id="backup" title="Backup" description="All plugin and indexer settings as one JSON file, to keep or to move to another magpie. API keys and passwords are left out, and importing keeps the ones already stored.">
+    <Card id="backup" title="Backup" description="Save all settings as a JSON file, to keep or to move to another magpie. API keys and passwords are left out, and importing keeps the ones you already have.">
       <div class="flex flex-wrap gap-2 py-3">
         <Button onClick={exportJson}>Export JSON</Button>
         <label class="cursor-pointer">

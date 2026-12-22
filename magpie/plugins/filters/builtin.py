@@ -10,7 +10,7 @@ from magpie.plugins.scorers.source import POINTS
 class Resolution(Filter):
     name = "resolution"
     label = "Quality"
-    description = "Resolution read from the release name."
+    description = "The resolution."
     field = "res"
 
     def choices(self) -> list[tuple[str, str]]:
@@ -21,7 +21,7 @@ class Resolution(Filter):
 class Language(Filter):
     name = "language"
     label = "Audio"
-    description = "Audio language; a multi-language release counts for every language."
+    description = "The audio language. A multi-language release counts for every language."
     field = "audio"
     always = ("MULTI",)  # a multi-language release has every language
     from_results = True
@@ -35,7 +35,7 @@ class Language(Filter):
 class Codec(Filter):
     name = "codec"
     label = "Codec"
-    description = "x265 files are smaller at the same quality; some old players only play x264."
+    description = "x265 files are smaller at the same quality, but some old players only play x264."
     field = "codec"
 
     def choices(self) -> list[tuple[str, str]]:
@@ -46,7 +46,7 @@ class Codec(Filter):
 class Source(Filter):
     name = "source"
     label = "Source"
-    description = "Where the release comes from, best first: a WEBRip is re-encoded from a stream, a CAM filmed in a cinema."
+    description = "Where the release comes from, best first. A WEBRip is re-encoded from a stream, a CAM is filmed in a cinema."
     field = "source"
 
     def choices(self) -> list[tuple[str, str]]:

@@ -13,7 +13,7 @@ class Scope(Scorer):
             "exact",
             "Season pack or asked episode",
             60.0,
-            '"show s9": the S09 pack; "show s9e2": that episode.',
+            'For "show s9" the S09 pack, for "show s9e2" that episode.',
         ),
         Option("multi", "Multi-season pack", 20.0, "A pack with several seasons, including the asked one."),
     )

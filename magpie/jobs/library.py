@@ -6,6 +6,7 @@ from pathlib import Path
 
 from magpie import plugins
 from magpie.models import Torrent
+from magpie.naming.plan import roots
 from magpie.plugins.services.library import lib
 
 
@@ -33,8 +34,9 @@ class Library:
     def remove(self, rel: str) -> None:
         root = self.root
         (root / rel).unlink(missing_ok=True)
+        keep = {root, *(root / r for r in roots())}
         for d in (root / rel).parents:  # drop folders that became empty, never the library roots
-            if d in (root, root / "shows", root / "movies") or any(d.iterdir()):
+            if d in keep or not d.is_dir() or any(d.iterdir()):
                 break
             d.rmdir()
 

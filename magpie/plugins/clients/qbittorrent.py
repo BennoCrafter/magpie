@@ -22,15 +22,15 @@ class QBittorrent(DownloadClient):
     name = "qbittorrent"
     label = "qBittorrent"
     description = (
-        "Downloads with your qBittorrent through its Web UI. magpie only touches torrents it added (they carry its "
-        "tag) and never changes their seeding limits: they seed as long as qBittorrent's own share limits say."
+        "Downloads through qBittorrent's Web UI. magpie only touches the torrents it added and never changes "
+        "seeding limits, so they seed as long as qBittorrent's own share limits allow."
     )
     options = (
         Option(
             "url",
             "Web UI URL",
             "http://localhost:8090",
-            "qBittorrent → Settings → Web UI, e.g. http://myserver:8090.",
+            "Found in qBittorrent → Settings → Web UI, for example http://myserver:8090.",
             env="QBIT_URL",
         ),
         Option("user", "Username", "", "The Web UI login.", env="QBIT_USER"),
@@ -39,10 +39,9 @@ class QBittorrent(DownloadClient):
             "downloads",
             "Downloads folder as qBittorrent sees it",
             "/downloads",
-            "qBittorrent reports where it saved a torrent by its own path. When it runs in a container, that path "
-            "differs from magpie's: e.g. qBittorrent says /downloads, and the same folder is /media/downloads for "
-            "magpie (Downloads → Folders). Put qBittorrent's path here, so magpie finds the files. "
-            "The suggestion is qBittorrent's own default save path.",
+            "If qBittorrent runs in a container, it may call the downloads folder something else than magpie "
+            "does, for example /downloads instead of /media/downloads. Enter qBittorrent's name for it here so "
+            "magpie can find the files. The suggestion is qBittorrent's default save path.",
             env="QBIT_DOWNLOADS",
             suggest=True,
         ),
@@ -50,7 +49,7 @@ class QBittorrent(DownloadClient):
             "tag",
             "Tag",
             "magpie",
-            "magpie only follows torrents with this tag; others in qBittorrent stay untouched.",
+            "magpie only follows torrents with this tag and leaves all others alone.",
             more=True,
         ),
     )

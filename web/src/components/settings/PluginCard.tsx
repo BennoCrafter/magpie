@@ -278,7 +278,7 @@ function OptionControl(props: {
           value={kind() === "map" ? fromMap(props.value as Record<string, string[]>) : (props.value as string[]).join(", ")}
           onChange={(e) => props.onChange(kind() === "map" ? toMap(e.currentTarget.value) : e.currentTarget.value.split(",").map((w) => w.trim()).filter(Boolean))}
         />
-        <p class="mt-1 text-[11px] text-muted">{kind() === "map" ? "One per line: KEY: word, word" : "Separated by commas"}</p>
+        <p class="mt-1 text-[11px] text-muted">{kind() === "map" ? "One per line, like EN: english, eng" : "Separated by commas"}</p>
       </Show>
     </>
   );

@@ -29,15 +29,15 @@ class Languages(Recognizer):
     name = "languages"
     label = "Audio and subtitle languages"
     description = (
-        "Reads which languages a release has, and which of them are subtitles: the Audio filter and the badges use it. "
-        "MULTI or DUAL counts as every language."
+        "Reads the audio and subtitle languages from a release name, for the Audio filter and the badges. MULTI "
+        "and DUAL count as every language."
     )
     options = (
         Option(
             "languages",
             "Language words",
             LANGS,
-            'Words in a release name that mean each language; add one if a tracker writes "VOSTFR" or "Tamil" its own way.',
+            'The words that stand for each language. Add one if a tracker writes "VOSTFR" or "Tamil" its own way.',
             more=True,
         ),
     )

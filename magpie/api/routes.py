@@ -1,8 +1,10 @@
 """What each API path does. Handlers get the query (GET) or the JSON body (POST) and return JSON."""
 
 import os
+from pathlib import Path
 
 from magpie import app, plugins
+from magpie.naming.plan import examples, roots
 from magpie.plugins import search
 from magpie.plugins.filters.builtin import custom as custom_filters
 from magpie.plugins.services import library
@@ -12,8 +14,31 @@ VERSION = os.environ.get("MAGPIE_VERSION", "dev")  # the release tag, set by the
 
 def add_job(body: dict) -> dict:
     return {
-        "id": app.worker.add(body.get("title", ""), body.get("url"), body.get("size"), body.get("indexer"))
+        "id": app.worker.add(
+            body.get("title", ""),
+            body.get("url"),
+            body.get("size"),
+            body.get("indexer"),
+            body.get("categories"),
+        )
     }
+
+
+def layout(body: dict) -> dict:
+    """Settings → Library layout: example paths for the unsaved values, or what's wrong; and the folders to pick
+    from: shows, movies, the rules' and what else is in the library."""
+    config = app.settings.draft_plugin("service", "layout", body.get("values") or {})
+    top = Path(library.lib("library"))
+    on_disk = (
+        sorted(d.name for d in top.iterdir() if d.is_dir() and not d.name.startswith("."))
+        if top.is_dir()
+        else []
+    )
+    folders = list(dict.fromkeys(roots() + on_disk))
+    try:
+        return {"examples": examples(config), "folders": folders}
+    except ValueError as e:
+        return {"error": str(e), "folders": folders}
 
 
 def indexers(query: dict[str, str]) -> list[dict]:
@@ -91,6 +116,7 @@ POST = {
     "/api/settings/test-webhook": test_webhook,
     "/api/settings/test": test,
     "/api/settings/suggestions": suggestions,
+    "/api/settings/layout": layout,
 }
 JOB_ACTIONS = {
     "confirm": lambda job_id, body: app.worker.confirm(job_id),

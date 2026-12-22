@@ -27,7 +27,9 @@ end into `dev/media/library`. Put `TMDB_KEY` and `PROWLARR_KEY` in `.env`, plus 
 - **Search:** runs on the server (`magpie/plugins/search.py`) and streams to the browser as server-sent events. Every indexer is asked on
   its own, so fast ones show results right away; "s9" goes out as "S09", the form indexers match. A second query with
   typos fixed runs alongside: TMDB first, then a fuzzy match against TMDB's top-rated, popular and trending titles
-  and your library (kept a day in `data/titles.json`), then the LLM. Results are recognized, scored and cached on the server; the browser
+  and your library (kept a day in `data/titles.json`), then the LLM. Indexers with other title languages (Settings, from
+  Prowlarr's language by default) also get TMDB's title in those ("Die Verurteilten"), and Best match counts the title
+  in any of them. Results are recognized, scored and cached on the server; the browser
   only filters and sorts.
 - **Plugins:** the indexer backend, download client, recognizers, scorers, filters and service settings are classes in
   `magpie/plugins/`; their options (connections, paths, weights, word lists) are in Settings → Advanced. To add one, see
@@ -36,7 +38,9 @@ end into `dev/media/library`. Put `TMDB_KEY` and `PROWLARR_KEY` in `.env`, plus 
   by default, model `qwen3:4b`) only steps in when that finds nothing. The match gets a 0–100 score from title similarity, capped
   by every doubt (LLM guess, year, same-named titles, season); 85+ is "high", 60+ "medium", an LLM guess at most 80.
 - **Link:** when qBittorrent finishes, each file gets a Jellyfin name
-  (`shows/Title (Year) [tmdbid-N]/Season 02/Title (Year) S02E01.mkv`). An existing `Title (Year)` folder is reused.
+  (`shows/Title (Year) [tmdbid-N]/Season 02/Title (Year) S02E01.mkv`, templates in Settings → Downloads → Library
+  layout). An existing `Title (Year)` folder is reused. Folder rules send releases by indexer category or indexer
+  elsewhere (e.g. `TV/Anime` → `anime/`); the review can change the folder.
   Whether it links on its own depends on the policy in Settings; anything unsure waits in the job list.
 - **Cleanup:** qBittorrent stops seeding at its share limit; magpie then deletes the torrent and its download.
   Library files are hardlinks, so they stay. Deleting a job never touches the library.

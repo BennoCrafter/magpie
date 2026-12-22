@@ -32,14 +32,14 @@ export function Folders() {
   const server = () => settings()?.labels.mediaserver ?? "the media server";
   const fields = () => [
     { key: "downloads" as const, label: "Downloads folder", hint: `Where ${client()} puts finished files.` },
-    { key: "library" as const, label: "Library folder", hint: `Where ${server()} looks for shows/ and movies/. magpie fills it.` },
+    { key: "library" as const, label: "Library folder", hint: `The folder ${server()} shows. magpie puts the shows and movies in here.` },
   ];
 
   return (
     <Card
       id={REF}
       title="Folders"
-      description="Both paths as magpie sees them (inside its container). Finished files are hardlinked from downloads into the library: no extra space, and they stay after the download is deleted."
+      description="Both paths as magpie sees them inside its container. Finished files are hardlinked from downloads into the library, so they take no extra space and stay when the download is deleted."
     >
       <div class="my-2 flex flex-wrap items-center gap-1.5 rounded-lg bg-hover/60 px-3 py-2 text-xs text-muted">
         <span class="font-medium text-fg">{client()}</span>
@@ -71,8 +71,8 @@ export function Folders() {
         <p class={`mt-1 mb-2 flex items-start gap-1.5 rounded-lg px-3 py-2 text-xs ${status()?.same_disk ? "bg-ok/10 text-ok" : "bg-warn/10 text-warn"}`}>
           <Icon name={status()?.same_disk ? "check" : "alert"} class="mt-px size-3.5 shrink-0" />
           {status()?.same_disk
-            ? "Same disk: hardlinks work, so library files take no extra space."
-            : "Different disks: hardlinks can't cross disks, so linking fails. Put both folders on one disk."}
+            ? "Both folders are on the same disk, so hardlinks work."
+            : "The folders are on different disks, and hardlinks only work within one disk. Move them onto the same disk."}
         </p>
       </Show>
     </Card>

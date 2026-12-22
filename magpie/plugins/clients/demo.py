@@ -23,7 +23,7 @@ from magpie.plugins.services.library import lib
 class Demo(DownloadClient):
     name = "demo"
     label = "Demo (nothing is really downloaded)"
-    description = "Pretends to download: after a moment each file appears as a tiny stand-in, so you can try matching, linking and cleanup without a torrent client."
+    description = "Pretends to download by writing tiny stand-in files, so you can try magpie without a torrent client."
     connection = False
     options = (
         Option(
@@ -33,7 +33,7 @@ class Demo(DownloadClient):
             "download",
             "Downloading (s)",
             30.0,
-            "How long the whole torrent takes; files finish one after another.",
+            "How long the whole torrent takes. Files finish one after another.",
             min=0,
             more=True,
         ),
@@ -41,7 +41,7 @@ class Demo(DownloadClient):
             "seed",
             "Seeding until stopped (s)",
             40.0,
-            "After this, the torrent counts as done seeding and magpie cleans it up.",
+            "Then the torrent counts as done seeding, and magpie cleans it up.",
             min=0,
             more=True,
         ),

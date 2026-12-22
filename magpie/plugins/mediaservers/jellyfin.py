@@ -11,20 +11,20 @@ from magpie.plugins.mediaservers.base import MediaServer
 class Jellyfin(MediaServer):
     name = "jellyfin"
     label = "Jellyfin"
-    description = "magpie tells Jellyfin which files it added, so they show up right away instead of at the next library scan."
+    description = "magpie tells Jellyfin about new files, so they show up right away instead of after the next library scan."
     options = (
         Option(
             "url",
             "URL",
             "http://localhost:8096",
-            "Where magpie reaches Jellyfin, e.g. http://myserver:8096.",
+            "Where magpie reaches Jellyfin, for example http://myserver:8096.",
             env="JELLYFIN_URL",
         ),
         Option(
             "key",
             "API key",
             "",
-            "Jellyfin → Dashboard → API Keys. Without one, Jellyfin finds new files at its next scheduled scan.",
+            "Found in Jellyfin → Dashboard → API Keys. Without one, new files appear after Jellyfin's next scan.",
             env="JELLYFIN_KEY",
             secret=True,
         ),
@@ -32,7 +32,8 @@ class Jellyfin(MediaServer):
             "web_url",
             "Jellyfin as you open it",
             "",
-            'The address of Jellyfin in your browser, for "Open in Jellyfin" on a download. Empty: the URL above.',
+            'The address you open Jellyfin at in your browser, used by "Open in Jellyfin". Leave empty to use the '
+            "URL above.",
             env="JELLYFIN_PUBLIC_URL",
             more=True,
         ),
@@ -40,10 +41,9 @@ class Jellyfin(MediaServer):
             "library",
             "Library folder as Jellyfin sees it",
             "/media",
-            "magpie tells Jellyfin the paths of new files by Jellyfin's own view of the disk. If Jellyfin runs in a "
-            "container, its path for magpie's library folder (Downloads → Folders) differs, e.g. magpie's "
-            "/media/library is /media for Jellyfin. Suggestions are the folders of your Jellyfin libraries, without "
-            "their shows/ or movies/ part.",
+            "If Jellyfin runs in a container, it may call the library folder something else than magpie does, for "
+            "example /media instead of /media/library. Enter Jellyfin's name for it. The suggestions come from your "
+            "Jellyfin libraries.",
             env="JELLYFIN_LIBRARY",
             suggest=True,
         ),
@@ -51,8 +51,8 @@ class Jellyfin(MediaServer):
             "tasks",
             "Run in Jellyfin after new files",
             ["TaskExtractMediaSegments"],
-            "Jellyfin tasks magpie starts once new files are in, e.g. Mediensegmente scannen for skip buttons. "
-            "None ticked: off.",
+            "Jellyfin tasks magpie starts after adding files, for example scanning media segments for skip buttons. "
+            "Tick none to turn this off.",
             suggest=True,
             more=True,
         ),
@@ -60,8 +60,8 @@ class Jellyfin(MediaServer):
             "tasks_delay",
             "Wait before running them (seconds)",
             120,
-            "Jellyfin first has to add the new files, which takes a minute or so. More files within this time "
-            "start the tasks once.",
+            "Jellyfin needs a minute or so to add new files first. Files that arrive in the meantime only start the "
+            "tasks once.",
             min=0,
             more=True,
         ),

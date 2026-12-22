@@ -13,6 +13,7 @@ import { TitlePicker } from "./TitlePicker";
 import { Button } from "./ui/Button";
 import { confirm } from "./ui/confirm";
 import { Marquee } from "./ui/Marquee";
+import { Select } from "./ui/Select";
 import { Icon, type IconName } from "./ui/Icon";
 
 const STATUS: Record<Job["status"], { label: string; color: string }> = {
@@ -37,6 +38,14 @@ function matchTitle(j: Job) {
 function libraryFolder(j: Job) {
   const dest = j.files?.find((f) => f.dest)?.dest;
   return dest ? `${dest.split("/").slice(0, 2).join("/")}/` : undefined;
+}
+
+/** The library folders a download can go to, as the server lists them: shows, movies, then the folder rules'. */
+function libraryFolders() {
+  const s = settings();
+  const layout = s?.plugins["service.layout"];
+  const all = [String(layout?.shows ?? "shows"), String(layout?.movies ?? "movies"), ...(s?.path_rules ?? []).map((r) => r.path)];
+  return [...new Set(all.map((f) => f.replace(/^\/+|\/+$/g, "")))];
 }
 
 function progressInfo(j: Job) {
@@ -198,6 +207,17 @@ export function JobCard(props: { job: Job; collapsed?: boolean }) {
       </Show>
       <Show when={j().error || error()}>
         <p class="mt-2 text-xs [overflow-wrap:anywhere] text-danger">{error() || j().error}</p>
+      </Show>
+      <Show when={j().match?.id && j().files && is("downloading", "review")}>
+        <div class="mt-2.5 flex flex-wrap items-center gap-2 text-xs text-muted">
+          <span>Library folder</span>
+          <Select
+            class="min-w-32"
+            options={[...new Set([j().target ?? "", ...libraryFolders()])].filter(Boolean).map((f) => ({ value: f, label: `${f}/` }))}
+            value={j().target ?? libraryFolder(j())?.split("/")[0] ?? ""}
+            onChange={(f) => f !== j().target && run(() => api.moveTo(j().id, f))}
+          />
+        </div>
       </Show>
       <Show when={j().files}>
         <FilesTable job={j()} open={filesOpen()} onOpenChange={setFilesOpen} onSave={(files) => run(() => api.fixFiles(j().id, files))} />

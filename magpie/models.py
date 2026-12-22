@@ -66,6 +66,7 @@ class Release:
     date: str | None = None
     info: str | None = None
     hash: str = ""
+    categories: list[str] = field(default_factory=list)  # the indexer's, by name where known: "TV/Anime"
     meta: dict[str, Any] = field(default_factory=dict)  # filled by recognizers, read by scorers and filters
     score: float = 0
     fits: bool = True  # covers the season/episode asked for

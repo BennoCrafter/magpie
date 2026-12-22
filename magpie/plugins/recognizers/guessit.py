@@ -16,8 +16,8 @@ class Guessit(Recognizer):
     name = "guessit"
     label = "Title, season and quality (guessit)"
     description = (
-        "Reads title, year, season and episodes, and resolution, codec, HDR, source and release group from a release "
-        "name. Needed for the season filter, Best match, the Quality and Codec filters and the badges."
+        "Reads the title, year, season, episode, resolution, codec, HDR, source and group from a release name. "
+        "Best match, most filters and the badges depend on it."
     )
 
     def recognize(self, title: str) -> dict:

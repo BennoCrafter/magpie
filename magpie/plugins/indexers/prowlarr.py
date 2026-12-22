@@ -20,20 +20,20 @@ _unpaused: dict[
 class Prowlarr(IndexerBackend):
     name = "prowlarr"
     label = "Prowlarr"
-    description = "Searches every indexer you set up in Prowlarr. Each one is asked on its own, so fast ones show results first; switch single ones off below."
+    description = "Searches every indexer you set up in Prowlarr. Each one is asked on its own, so fast ones show results first."
     options = (
         Option(
             "url",
             "URL",
             "http://localhost:9696",
-            "Where magpie reaches Prowlarr, e.g. http://myserver:9696.",
+            "Where magpie reaches Prowlarr, for example http://myserver:9696.",
             env="PROWLARR_URL",
         ),
         Option(
             "key",
             "API key",
             "",
-            "Prowlarr → Settings → General → Security → API Key.",
+            "Found in Prowlarr → Settings → General → Security.",
             env="PROWLARR_KEY",
             secret=True,
         ),
@@ -41,9 +41,9 @@ class Prowlarr(IndexerBackend):
             "url_for_client",
             "Prowlarr as the download client sees it",
             "http://localhost:9696",
-            "Some results are .torrent links that point at Prowlarr itself, and the download client fetches them on "
-            "its own. qBittorrent behind a VPN container usually reaches Prowlarr as http://localhost:9696, the "
-            "default. Empty: the client reaches it at the same URL as magpie.",
+            "Some results are .torrent links to Prowlarr itself, which the download client fetches on its own. "
+            "qBittorrent behind a VPN container usually reaches Prowlarr at http://localhost:9696, the default. Leave "
+            "empty if the client uses the same URL as magpie.",
             env="PROWLARR_FOR_QBIT",
             more=True,
         ),
@@ -51,7 +51,7 @@ class Prowlarr(IndexerBackend):
             "limit",
             "Results per indexer",
             100,
-            "More finds rarer releases but makes each search slower.",
+            "More results find rarer releases but make each search slower.",
             min=10,
             max=1000,
             more=True,
@@ -60,7 +60,7 @@ class Prowlarr(IndexerBackend):
             "timeout",
             "Search timeout (s)",
             90,
-            "How long to wait for one indexer before showing it as failed.",
+            "How long to wait for an indexer before marking it as failed.",
             min=5,
             max=600,
             more=True,
@@ -69,8 +69,8 @@ class Prowlarr(IndexerBackend):
             "unpause_seconds",
             "Unpause retry (s)",
             60,
-            "Prowlarr pauses an indexer for minutes after one failed request. magpie asks Prowlarr to test it again at "
-            "most this often, which lifts the pause when the site answers.",
+            "Prowlarr pauses an indexer for several minutes after one failed request. magpie asks Prowlarr to test it "
+            "again at most this often, which ends the pause once the site answers.",
             min=0,
             more=True,
         ),
@@ -84,7 +84,11 @@ class Prowlarr(IndexerBackend):
         return request(f"{self.opt('url')}/api/v1/{path}", data, headers=headers, timeout=timeout)
 
     def indexers(self) -> list[dict]:
-        return [{"id": i["id"], "name": i["name"]} for i in self._get("indexer") if i.get("enable")]
+        return [
+            {"id": i["id"], "name": i["name"], "language": i.get("language")}
+            for i in self._get("indexer")
+            if i.get("enable")
+        ]
 
     def search(self, query: str, indexer_id: int, retry: bool = True) -> list[Release]:
         params = urllib.parse.urlencode(
@@ -121,6 +125,7 @@ class Prowlarr(IndexerBackend):
                 date=r.get("publishDate"),
                 info=r.get("infoUrl"),
                 hash=(r.get("infoHash") or "").lower(),
+                categories=[c["name"] for c in r.get("categories") or [] if c.get("name")],
             )
             for r in rows
             if r.get("magnetUrl") or r.get("downloadUrl")

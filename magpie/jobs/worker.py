@@ -1,5 +1,6 @@
 """Download jobs: actions from the web UI, and one thread that follows the download client and links finished files."""
 
+import json
 import threading
 import time
 from pathlib import Path
@@ -9,7 +10,7 @@ from magpie.jobs import cards
 from magpie.jobs.library import Library
 from magpie.models import Torrent
 from magpie.naming.identify import identify
-from magpie.naming.plan import base_name, episode_dest, episode_tag, overall, plan, show_folder, sub_lang
+from magpie.naming.plan import episode_tag, file_dest, overall, pick_root, plan, roots, show_folder, sub_lang
 from magpie.plugins.services import discord, pigeon, tmdb
 from magpie.plugins.services.library import sub_exts, video_exts
 from magpie.store.jobs import JobStore
@@ -25,11 +26,26 @@ class Worker:
         self.jobs, self.settings, self.library = jobs, settings, library
         self._wake = threading.Event()
 
-    def add(self, title: str, url: str, size: int | None = None, indexer: str | None = None) -> int:
+    def add(
+        self,
+        title: str,
+        url: str,
+        size: int | None = None,
+        indexer: str | None = None,
+        categories: list[str] | None = None,
+    ) -> int:
         if not (isinstance(url, str) and url.startswith(("magnet:", "http://", "https://"))):
             raise ValueError("not a torrent link")
+        if not isinstance(categories, list):
+            categories = []
         job_id = self.jobs.add(
-            title=str(title), url=url, size=size, indexer=indexer, status="downloading", created=time.time()
+            title=str(title),
+            url=url,
+            size=size,
+            indexer=indexer,
+            categories=json.dumps([str(c) for c in categories]),
+            status="downloading",
+            created=time.time(),
         )
         try:
             plugins.client().add(url, job_id)
@@ -38,10 +54,23 @@ class Worker:
         self._wake.set()
         return job_id
 
+    @staticmethod
+    def target(j: dict, m: dict) -> str:
+        """The library folder a job goes to: picked in the review, else by the folder rules."""
+        return j["target"] or pick_root(m.get("kind", "movie"), j["categories"], j["indexer"])
+
     def rematch(self, job_id: int, body: dict) -> None:
-        """The user picked another TMDB title and/or fixed season/episode numbers per file."""
+        """The user picked another TMDB title, another library folder and/or fixed season/episode numbers per
+        file."""
         j = self.jobs.get(job_id)
         m = dict(j["match"] or {})
+        target = (
+            None if body.get("id") else j["target"]
+        )  # another title may be the other kind: the rules again
+        if "target" in body:
+            if body["target"] not in roots():
+                raise ValueError("pick one of the library folders from Settings → Library layout")
+            target = body["target"]
         if body.get("id"):
             kind = body.get("kind")
             if kind not in ("tv", "movie"):
@@ -58,25 +87,26 @@ class Worker:
                 "reasons": ["picked by you"],
                 "poster": t["poster"],
             }
-            rows = plan(
-                m, [{"name": f["name"], "size": f["size"]} for f in j["files"] or []], self.library.root
-            )
         elif not m.get("id"):
             raise ValueError("pick the right title first")
+        target = target or pick_root(m["kind"], j["categories"], j["indexer"])
+        if body.get("id") or "target" in body:
+            files = [{"name": f["name"], "size": f["size"]} for f in j["files"] or []]
+            rows = plan(m, files, self.library.root, target)
         else:
             rows = j["files"] or []  # keep earlier per-file fixes, apply only the new ones
         for fix in body.get("files", []):  # {"name", "season", "episodes": [..]} or {"name", "skip": true}
             for r in rows:
                 if r["name"] == fix.get("name"):
-                    self._fix_row(m, r, fix)
+                    self._fix_row(m, r, fix, target)
         if j["files"] is None:  # torrent metadata not there yet: the worker plans the files with this match
-            self.jobs.update(job_id, match=m, confirmed=1)
+            self.jobs.update(job_id, match=m, target=target, confirmed=1)
             return
-        self.jobs.update(job_id, match=m, files=rows, confidence=overall(rows), confirmed=1)
+        self.jobs.update(job_id, match=m, target=target, files=rows, confidence=overall(rows), confirmed=1)
         if j["status"] in ("review", "linked"):
             self.link(job_id)
 
-    def _fix_row(self, m: dict, row: dict, fix: dict) -> None:
+    def _fix_row(self, m: dict, row: dict, fix: dict, target: str) -> None:
         if fix.get("skip"):
             row.update(dest=None, skip="skipped by you")
             return
@@ -89,8 +119,8 @@ class Worker:
             raise ValueError("season and episodes must be numbers") from None
         if not eps:
             raise ValueError("give at least one episode number")
-        folder = show_folder(self.library.root / "shows", m)
-        dest = episode_dest(folder, base_name(m), season, eps, sub_lang(path), path.suffix.lower())
+        folder = show_folder(self.library.root / target, m)
+        dest = file_dest(m, target, folder, sub_lang(path), path.suffix.lower(), season, eps)
         row.update(dest=dest, skip=None, season=season, episodes=eps, confidence="high", reason=None)
 
     def confirm(self, job_id: int) -> None:
@@ -169,7 +199,7 @@ class Worker:
                 )
             return
         for old in set(j["linked"] or []) - set(made):  # a re-match moved files: drop the old names
-            (self.library.root / old).unlink(missing_ok=True)
+            self.library.remove(old)
         self.library.refresh(made)
         self.jobs.update(
             job_id, status="linked", linked=made, finished=j["finished"] or time.time(), error=None
@@ -222,8 +252,9 @@ class Worker:
             self.jobs.update(job_id, match=identify(j["title"]))
             j = self.jobs.get(job_id)
         if j["files"] is None and t.state != "metadata" and (files := client.files(t.hash)):
-            rows = plan(j["match"], files, self.library.root)
-            self.jobs.update(job_id, files=rows, confidence=overall(rows))
+            target = self.target(j, j["match"])
+            rows = plan(j["match"], files, self.library.root, target)
+            self.jobs.update(job_id, files=rows, confidence=overall(rows), target=target)
             j = self.jobs.get(job_id)
         if j["status"] == "downloading" and j["files"]:
             # each file's own progress, for the UI and for linking finished episodes early

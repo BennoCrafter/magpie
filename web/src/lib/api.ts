@@ -41,6 +41,7 @@ export type Release = {
   date: string | null;
   url: string;
   hash: string;
+  categories: string[]; // the indexer's: "TV/Anime"
   meta: Meta;
   score: number; // "Best match"
   fits: boolean; // covers the season/episode searched for
@@ -84,8 +85,9 @@ export type PluginInfo = {
 
 export type PluginConfig = { enabled: boolean; secrets_set?: string[]; [option: string]: unknown };
 
-/** "source:indexer" ids; off and error only in the full list (Settings). */
-export type Indexer = { id: string; name: string; source: string; index?: number; off?: boolean; error?: string };
+/** "source:indexer" ids; off and error only in the full list (Settings). languages: the title languages it is
+ * searched in, set in Settings or else from the indexer's own language. */
+export type Indexer = { id: string; name: string; source: string; index?: number; languages?: string[]; off?: boolean; error?: string };
 
 export type Source = {
   id: string; // "" for a new one: the server picks one from the name
@@ -94,6 +96,7 @@ export type Source = {
   enabled: boolean;
   options: Record<string, unknown>;
   disabled: number[];
+  languages?: Record<string, string[]>; // indexer id -> title languages; missing: the indexer's own
   secrets_set?: string[];
 };
 
@@ -152,7 +155,12 @@ export type Job = {
   stalled_since: number | null;
   created: number; // unix seconds
   finished: number | null;
+  target: string | null; // the library folder it goes to
 };
+
+export type PathRule = { field: "category" | "indexer"; value: string; path: string };
+/** Settings → Library layout: where the unsaved values put a show and a movie, or what's wrong with them. */
+export type LayoutPreview = { examples?: { episode: string; movie: string }; error?: string; folders: string[] };
 
 export type Settings = {
   link_policy: LinkPolicy;
@@ -169,6 +177,7 @@ export type Settings = {
   sources: Source[];
   cleanup: boolean;
   custom_filters: { name: string; words: string[]; hide: boolean }[];
+  path_rules: PathRule[];
   labels: { client: string; mediaserver: string };
   plugins: Record<string, PluginConfig>; // "kind.name"
 };
@@ -207,11 +216,13 @@ export const api = {
   test: (target: Draft) => call<{ text: string }>("/api/settings/test", target),
   suggest: (query: string) => call<Suggestion>(`/api/suggest?q=${q(query)}`),
   jobs: () => call<Job[]>("/api/jobs"),
-  addJob: (r: Release) => call<{ id: number }>("/api/jobs", { title: r.title, url: r.url, size: r.size, indexer: r.indexer }),
+  addJob: (r: Release) => call<{ id: number }>("/api/jobs", { title: r.title, url: r.url, size: r.size, indexer: r.indexer, categories: r.categories }),
   openInLibrary: (id: number) => call<{ url: string }>(`/api/jobs/open?id=${id}`),
   jobAction: (id: number, action: JobAction) => call<object>(`/api/jobs/${id}/${action}`, {}),
   pickTitle: (id: number, kind: Kind, tmdbId: number) => call<object>(`/api/jobs/${id}/match`, { kind, id: tmdbId }),
   fixFiles: (id: number, files: FileFix[]) => call<object>(`/api/jobs/${id}/match`, { files }),
+  moveTo: (id: number, target: string) => call<object>(`/api/jobs/${id}/match`, { target }),
+  layout: (values: Record<string, unknown>) => call<LayoutPreview>("/api/settings/layout", { values }),
   settings: () => call<Settings>("/api/settings"),
   saveSettings: (s: Partial<Settings>) => call<Settings>("/api/settings", s),
   testWebhook: (url: string) => call<object>("/api/settings/test-webhook", { url }),

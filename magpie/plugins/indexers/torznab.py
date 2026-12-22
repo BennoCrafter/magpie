@@ -7,7 +7,7 @@ import xml.etree.ElementTree as ET
 from magpie.models import Release
 from magpie.net import request
 from magpie.plugins.core import Option, register
-from magpie.plugins.indexers.base import IndexerBackend
+from magpie.plugins.indexers.base import CATEGORIES, IndexerBackend
 
 ATTR = "{http://torznab.com/schemas/2015/feed}attr"
 
@@ -24,11 +24,15 @@ class Torznab(IndexerBackend):
             "url",
             "Torznab URL",
             "",
-            "The feed's API address, e.g. http://host:9117/api/v2.0/indexers/all/results/torznab/api for all of "
-            "Jackett, or http://host:9696/5/api for Prowlarr's indexer 5.",
+            "The feed's API address, for example http://host:9117/api/v2.0/indexers/all/results/torznab/api for all "
+            "of Jackett, or http://host:9696/5/api for Prowlarr's indexer 5.",
         ),
         Option(
-            "key", "API key", "", "The key the feed asks for (Jackett: top right of its page).", secret=True
+            "key",
+            "API key",
+            "",
+            "The feed's key. Jackett shows it at the top right of its page.",
+            secret=True,
         ),
         Option("limit", "Results", 100, "At most this many results per search.", min=10, max=1000, more=True),
         Option("timeout", "Search timeout (s)", 60, min=5, max=600, more=True),
@@ -76,6 +80,11 @@ class Torznab(IndexerBackend):
                     date=item.findtext("pubDate"),
                     info=item.findtext("comments"),
                     hash=(attrs.get("infohash") or "").lower(),
+                    categories=[
+                        CATEGORIES.get(v, v)
+                        for a in item.iter(ATTR)
+                        if a.get("name") == "category" and (v := a.get("value"))
+                    ],
                 )
             )
         return out

@@ -95,7 +95,7 @@ export function AppearancePanel() {
           </Show>
           <Slider label="Grain" min={0} max={100} value={appearance.noise} onChange={(v) => setAppearance((s) => { s.noise = v; })} format={(v) => (v ? `${v}%` : "off")} />
           <Show when={appearance.background !== "solid"}>
-            <Switch checked={appearance.drift} onChange={(v) => setAppearance((s) => { s.drift = v; })} hint="Very slow; stops when motion is reduced.">
+            <Switch checked={appearance.drift} onChange={(v) => setAppearance((s) => { s.drift = v; })} hint="Very slow. Stops if your system is set to reduce motion.">
               Drifting gradient
             </Switch>
           </Show>
@@ -141,7 +141,7 @@ export function AppearancePanel() {
         </div>
       </Section>
 
-      <Section title="Layout" hint="Where downloads live.">
+      <Section title="Layout" hint="Where the downloads list goes.">
         <div class="grid grid-cols-2 gap-3">
           <For each={LAYOUTS}>
             {(l) => (

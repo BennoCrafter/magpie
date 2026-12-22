@@ -12,8 +12,8 @@ class Source(Scorer):
     name = "source"
     label = "Source quality"
     description = (
-        "Points by source, read from the release name. For scale: a matching season pack gets 60, each doubling of "
-        "seeders 3, so these mostly decide between otherwise similar releases."
+        "Points by source. A matching season pack gets 60 and each doubling of seeders 3, so these mostly decide "
+        "between releases that are otherwise alike."
     )
     options = tuple(Option(src, src, points, more=src in ("HDTV", "DVD")) for src, points in POINTS.items())
 

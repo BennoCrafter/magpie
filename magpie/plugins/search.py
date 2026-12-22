@@ -3,6 +3,7 @@ runs alongside. Results are merged, deduplicated, recognized and scored here and
 
 import dataclasses
 import json
+import re
 import threading
 import time
 from collections.abc import Callable, Hashable
@@ -13,6 +14,8 @@ from magpie import app, plugins
 from magpie.models import Query, Release
 from magpie.naming.query import clean_query
 from magpie.plugins.core import Option, register
+from magpie.plugins.indexers.base import default_languages
+from magpie.plugins.services import tmdb
 from magpie.plugins.services.base import Service
 
 
@@ -20,23 +23,21 @@ from magpie.plugins.services.base import Service
 class Search(Service):
     name = "search"
     label = "Search behaviour"
-    description = (
-        "How a search runs: magpie asks every indexer at once, and also searches the title with typos fixed."
-    )
+    description = "magpie asks every indexer at once and also searches the title with typos fixed."
     section = "search"
     options = (
         Option(
             "cache_minutes",
             "Keep results (min)",
             10,
-            "Repeat searches within this time don't ask the indexers again.",
+            "Searching the same thing again within this time reuses the results.",
             min=0,
         ),
         Option(
             "fix_spelling",
             "Also search the fixed spelling",
             True,
-            "TMDB, then the LLM, guess the title you meant.",
+            "TMDB, and the LLM if needed, guess the title you meant.",
         ),
         Option(
             "parallel",
@@ -79,8 +80,8 @@ def setting(key: str) -> Any:
 
 
 def indexers(include_off: bool = False) -> list[dict]:
-    """The indexers of all sources that are on: {id: "source:indexer", name, source, off?, error?}. Kept for the
-    minutes set in Settings; a source that can't be reached shows as one entry with its error."""
+    """The indexers of all sources that are on: {id: "source:indexer", name, source, languages, off?, error?}. Kept
+    for the minutes set in Settings; a source that can't be reached shows as one entry with its error."""
 
     def ask() -> list[dict]:
         out = []
@@ -96,6 +97,7 @@ def indexers(include_off: bool = False) -> list[dict]:
                     "name": ix["name"],
                     "source": src.id,
                     "index": ix["id"],
+                    "languages": src.languages.get(str(ix["id"])) or default_languages(ix.get("language")),
                 }
                 out.append({**entry, "off": True} if ix["id"] in src.disabled else entry)
         return out
@@ -133,7 +135,9 @@ def run(text: str, emit: Callable[[str, Any], None]) -> None:
         raise ValueError("empty search")
     started, lock = time.time(), threading.Lock()
     rows: dict[str, Release] = {}
-    rank = [query]  # the spelling the results are ranked by; the fixed one once it is known
+    rank = [
+        query
+    ]  # the spellings the results are ranked by, the best counts: the fixed one, titles in other languages
     scorers, want = plugins.active("scorer"), query.wanted
     status: dict[str, dict] = {}
 
@@ -141,8 +145,17 @@ def run(text: str, emit: Callable[[str, Any], None]) -> None:
         emit("log", {"at": round((time.time() - started) * 1000), "text": line, "kind": kind})
 
     def score(r: Release) -> None:
-        r.score = round(sum(s.score(r, rank[0]) for s in scorers), 3)
+        r.score = round(max(sum(s.score(r, q) for s in scorers) for q in rank), 3)
         r.fits = not want or want.covers(r.meta.get("seasons") or [], r.meta.get("episodes") or [])
+
+    sent: dict[str, set[str]] = {}  # indexer id -> queries already asked
+
+    def ask(q: str, ix: dict) -> None:
+        with lock:
+            if q.lower() in sent.setdefault(ix["id"], set()):
+                return
+            sent[ix["id"]].add(q.lower())
+        pool.submit(fetch, q, ix)
 
     def fetch(q: str, ix: dict) -> None:
         st = status[ix["id"]]
@@ -187,9 +200,11 @@ def run(text: str, emit: Callable[[str, Any], None]) -> None:
     log(f"Asking {', '.join(ix['name'] for ix in ixs) or 'no indexers'}")
     with ThreadPoolExecutor(setting("parallel")) as pool:
         for ix in ixs:
-            pool.submit(fetch, query.padded, ix)
+            ask(query.padded, ix)
+        # titles in other languages need the TMDB title too
+        other = any(lang != "en" for ix in ixs for lang in ix["languages"])
         # a typo finds nothing on the indexers, so also send the cleaned-up query
-        if setting("fix_spelling"):
+        if setting("fix_spelling") or other:
             try:
                 s = suggest(query.text, lambda by: emit("checking", {"by": by}))
             except Exception as e:
@@ -199,7 +214,9 @@ def run(text: str, emit: Callable[[str, Any], None]) -> None:
             best = next((m for m in s["matches"] if m["id"]), None)
             if best:
                 log(f"Guessed the title: {best['title']}" + (f" ({best['year']})" if best["year"] else ""))
-            if not s["query"] or s["query"].lower() == query.padded.lower():
+            if not setting("fix_spelling"):
+                pass
+            elif not s["query"] or s["query"].lower() == query.padded.lower():
                 log("Spelling looks right, no second search")
             else:
                 log(f"Fixed the spelling ({s.get('by') or 'TMDB'}): also searching “{s['query']}”")
@@ -220,7 +237,30 @@ def run(text: str, emit: Callable[[str, Any], None]) -> None:
                         score(r)
                     emit("scores", {k: [r.score, r.fits] for k, r in rows.items()})
                 for ix in ixs:
-                    pool.submit(fetch, s["query"], ix)
+                    ask(s["query"], ix)
+            if best and other:
+                try:
+                    titles = tmdb.titles(best["kind"], best["id"])
+                except Exception as e:
+                    titles = {}
+                    log(f"Couldn't get the title in other languages: {e}", "error")
+                tag = f" {want.tag}" if want else ""
+                for ix in ixs:
+                    for lang in ix["languages"]:
+                        if lang == "en" or not titles.get(lang):
+                            continue
+                        # umlauts and accents stay: trackers spell "Fünf Freunde" with them
+                        q = " ".join(re.sub(r"[^\w]+", " ", titles[lang]).split()) + tag
+                        if q.lower() not in sent.get(ix["id"], set()):
+                            log(f"Asking {ix['name']} in its language ({lang}): “{q}”")
+                            with lock:
+                                if Query.parse(q).title.lower() not in {x.title.lower() for x in rank}:
+                                    rank.append(Query.parse(q))
+                            ask(q, ix)
+                with lock:
+                    for r in rows.values():
+                        score(r)
+                    emit("scores", {k: [r.score, r.fits] for k, r in rows.items()})
     hidden = sum(not r.fits for r in rows.values())
     log(f"Done: {len(rows)} releases" + (f", {hidden} from other seasons hidden" if hidden else ""), "ok")
     emit("done", {})

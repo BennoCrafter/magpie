@@ -1,5 +1,6 @@
 // Search → Indexers: the sources searched together, added from a menu of types and Torznab presets (Prowlarr, Jackett...), each with its own options, Test and
-// on/off; Prowlarr's own indexers can be switched off one by one. The whole list saves together, like a connection.
+// on/off; Prowlarr's own indexers can be switched off one by one, and each indexer has the title languages it's searched
+// in. The whole list saves together, like a connection.
 import { DropdownMenu } from "@kobalte/core/dropdown-menu";
 import { createEffect, createSignal, createStore, For, onSettled, Show, snapshot } from "solid-js";
 import { api, type Indexer, type PluginInfo, type Source } from "../../lib/api";
@@ -81,7 +82,7 @@ export function Indexers(props: { onGuide: () => void }) {
     <Card
       id="indexers"
       title="Indexers"
-      description="Where magpie searches. All sources that are on are asked at once and their results merged; each source can hold many indexers (Prowlarr) or be a single feed (Torznab)."
+      description="Where magpie searches. It asks every source that's on at the same time and merges the results. A source can be Prowlarr with many indexers, or a single Torznab feed."
       footer={
         <Show when={dirty()}>
           <UnsavedBar onSave={commit} onDiscard={reset} saving={busy()} error={error()} />
@@ -103,7 +104,7 @@ export function Indexers(props: { onGuide: () => void }) {
                 onRemove={async () => {
                   const ok = await confirm({
                     title: `Remove ${src.name}?`,
-                    body: "magpie stops searching it once you save. Its settings go with it.",
+                    body: "magpie stops searching it once you save, and its settings are deleted.",
                     action: "Remove",
                     danger: true,
                   });
@@ -240,26 +241,44 @@ function SourceItem(props: {
               <div class="text-sm font-medium">Its indexers</div>
               <Show
                 when={props.indexers.length}
-                fallback={<p class="mt-1 text-xs text-muted">{props.source.id ? "None found: check the URL and key with Test." : "Save to see its indexers."}</p>}
+                fallback={<p class="mt-1 text-xs text-muted">{props.source.id ? "No indexers found. Check the URL and key with Test." : "Save first to see its indexers."}</p>}
               >
-                <p class="mt-0.5 mb-2 text-xs text-muted">Switched-off ones aren't searched. Indexers added in Prowlarr appear here after "Reload indexers" next to the results.</p>
-                <div class="grid gap-x-4 sm:grid-cols-2">
+                <p class="mt-0.5 mb-2 text-xs text-muted">
+                  Indexers you switch off aren't searched. The letters on the right are the languages magpie searches titles in: turn on DE for a German
+                  tracker, and typing “Shawshank” also searches “Die Verurteilten” there. New Prowlarr indexers show up after “Reload indexers” next to the
+                  results.
+                </p>
+                <div class="divide-y divide-line/60">
                   <For each={props.indexers}>
                     {(ix) => (
-                      <Switch
-                        checked={!props.source.disabled.includes(ix.index as number)}
-                        onChange={(on) =>
-                          props.onChange((s) => {
-                            s.disabled = on ? s.disabled.filter((d) => d !== ix.index) : [...s.disabled, ix.index as number];
-                          })
-                        }
-                      >
-                        {ix.name}
-                      </Switch>
+                      <div class="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 py-1">
+                        <Switch
+                          checked={!props.source.disabled.includes(ix.index as number)}
+                          onChange={(on) =>
+                            props.onChange((s) => {
+                              s.disabled = on ? s.disabled.filter((d) => d !== ix.index) : [...s.disabled, ix.index as number];
+                            })
+                          }
+                        >
+                          {ix.name}
+                        </Switch>
+                        <Show when={ix.index != null}>
+                          <Languages source={props.source} indexer={ix} onChange={props.onChange} />
+                        </Show>
+                      </div>
                     )}
                   </For>
                 </div>
               </Show>
+            </div>
+          </Show>
+          <Show when={!many()}>
+            <div class="grid gap-x-6 gap-y-2 border-t border-line/70 py-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] sm:items-center">
+              <div>
+                <div class="text-sm font-medium">Search titles in</div>
+                <p class="mt-0.5 text-xs text-muted">For a German tracker, turn on DE: typing “Shawshank” then also searches “Die Verurteilten”.</p>
+              </div>
+              <Languages source={props.source} indexer={props.indexers[0] ?? { id: "", name: "", source: "", index: 0 }} onChange={props.onChange} />
             </div>
           </Show>
           <div class="flex justify-end border-t border-line/70 pt-2">
@@ -270,5 +289,47 @@ function SourceItem(props: {
         </div>
       </Show>
     </li>
+  );
+}
+
+const LANGUAGES: [code: string, label: string][] = [
+  ["en", "English"],
+  ["de", "German"],
+  ["fr", "French"],
+  ["es", "Spanish"],
+  ["it", "Italian"],
+  ["ja", "Japanese"],
+  ["original", "Original title, e.g. Shingeki no Kyojin"],
+];
+
+/** The title languages an indexer is searched in, as toggles; at least one stays on. */
+function Languages(props: { source: Source; indexer: Indexer; onChange: (apply: (s: Source) => void) => void }) {
+  const key = () => String(props.indexer.index ?? 0);
+  const on = () => props.source.languages?.[key()] ?? props.indexer.languages ?? ["en"];
+  // a language set some other way (a backup, another code) still shows, so it can be switched off
+  const shown = () => [...LANGUAGES, ...on().filter((c) => !LANGUAGES.some(([l]) => l === c)).map((c): [string, string] => [c, c])];
+  const toggle = (code: string) => {
+    const next = on().includes(code) ? on().filter((c) => c !== code) : [...on(), code];
+    if (next.length)
+      props.onChange((s) => {
+        s.languages = { ...s.languages, [key()]: next };
+      });
+  };
+  return (
+    <div class="flex flex-wrap gap-1" role="group" aria-label={`Title languages for ${props.indexer.name || props.source.name}`}>
+      <For each={shown()}>
+        {([code, label]) => (
+          <button
+            type="button"
+            title={label}
+            aria-pressed={on().includes(code) ? "true" : "false"}
+            onClick={() => toggle(code)}
+            class="cursor-pointer rounded-[5px] border border-line px-1.5 py-0.5 text-[11px] text-muted uppercase hover:border-muted aria-pressed:border-primary aria-pressed:bg-primary-soft aria-pressed:text-fg"
+          >
+            {code === "original" ? "Orig" : code}
+          </button>
+        )}
+      </For>
+    </div>
   );
 }

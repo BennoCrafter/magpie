@@ -99,6 +99,13 @@ def match(kind: str, title: str, year: int | None = None) -> dict | None:
         return None
     for r in results:
         r["sim"] = max(similar(title, r["title"]), similar(title, r["original"]))
+    # a German release name ("Die.Verurteilten") is like the title in some language only
+    if max(r["sim"] for r in results[:3]) < 0.9:
+        for r in results[:3]:
+            try:
+                r["sim"] = max([r["sim"], *(similar(title, t) for t in tmdb.titles(kind, r["id"]).values())])
+            except Exception:  # TMDB hiccup: the plain comparison stands
+                pass
     best = max(results[:10], key=lambda r: (round(r["sim"], 1), r["year"] == year, r["popularity"]))
     best["rivals"] = sum(
         1 for r in results if r is not best and r["sim"] >= 0.9 and r["year"] != best["year"]

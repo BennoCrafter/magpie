@@ -9,6 +9,7 @@ from pathlib import Path
 
 from magpie import app
 from magpie.models import Query
+from magpie.naming.plan import roots
 from magpie.naming.text import norm, similar, text_score
 from magpie.plugins.services import llm, tmdb
 from magpie.plugins.services.library import lib
@@ -129,7 +130,9 @@ def _refresh(file) -> None:
 def library_titles() -> list[dict]:
     """Shows and movies already in the library, from their folder names ("Title (2013) [tmdbid-60625]")."""
     out = []
-    for kind, sub in (("tv", "shows"), ("movie", "movies")):
+    for sub in roots():
+        # shortcut: a rule's folder (anime) counts as shows; read the kind from the folder if anime movies mismatch
+        kind = "movie" if sub == lib("movies") else "tv"
         folder = Path(lib("library")) / sub
         for d in sorted(folder.iterdir()) if folder.is_dir() else []:
             m = re.match(r"(.+?)(?: \((\d{4})\))?(?: \[tmdbid-(\d+)\])?$", d.name)

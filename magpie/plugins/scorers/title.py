@@ -11,7 +11,7 @@ from magpie.plugins.scorers.base import Scorer
 class Title(Scorer):
     name = "title"
     label = "Title equals the search"
-    description = 'Compares the title read from the release name with the search, so "obsession" puts "Obsession (1976)" above "Fatal Obsession".'
+    description = 'Puts releases whose title is exactly your search first, so "obsession" ranks "Obsession (1976)" above "Fatal Obsession".'
     options = (
         Option("exact", "Exact title", 20.0, "The release's title is exactly the search."),
         Option(

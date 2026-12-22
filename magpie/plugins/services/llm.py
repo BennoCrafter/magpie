@@ -28,8 +28,8 @@ class Llm(Service):
     name = "llm"
     label = "LLM"
     description = (
-        "Only asked when guessit and TMDB can't tell what a release is, and to fix typos in searches. A small local "
-        "model is enough; a cloud model is more accurate and costs a little per question."
+        "magpie asks it only when it can't tell what a release is, and to fix typos in searches. A small local model "
+        "is enough. A cloud model is more accurate but costs a little per question."
     )
     section = "matching"
     connection = True
@@ -39,14 +39,15 @@ class Llm(Service):
             "url",
             "API URL",
             "",
-            "Empty: the provider's usual address. For Ollama on another machine, e.g. http://myserver:11434/v1.",
+            "Leave empty for the provider's usual address. For Ollama on another machine, use something like "
+            "http://myserver:11434/v1.",
             env=("LLM_URL", "OLLAMA_URL"),
         ),
         Option(
             "key",
             "API key",
             "",
-            "Needed for cloud providers (OpenAI, Anthropic, OpenRouter); not for Ollama.",
+            "Cloud providers (OpenAI, Anthropic, OpenRouter) need one. Ollama doesn't.",
             env="LLM_KEY",
             secret=True,
         ),
@@ -54,7 +55,8 @@ class Llm(Service):
             "model",
             "Model",
             "",
-            "Pick from the provider's models; empty uses the provider's default (Ollama: qwen3:4b, Claude: claude-opus-5-5).",
+            "Pick one of the provider's models, or leave empty for its default (qwen3:4b on Ollama, claude-opus-5-5 "
+            "on Claude).",
             suggest=True,
             env=("LLM_MODEL", "OLLAMA_MODEL"),
         ),
@@ -62,7 +64,7 @@ class Llm(Service):
             "timeout",
             "Timeout (s)",
             60,
-            "A local model on a small server can need a while for the first answer.",
+            "A local model on a small server can take a while to answer the first time.",
             min=5,
             max=600,
             more=True,

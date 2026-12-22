@@ -9,10 +9,13 @@ from magpie.plugins.scorers.base import Scorer
 class Health(Scorer):
     name = "health"
     label = "Seeders"
-    description = "Releases with seeders download; dead ones (0 seeders) always end up last."
+    description = "More seeders means a faster download. Releases with no seeders always come last."
     options = (
         Option(
-            "alive", "Alive bonus", 1000.0, "Any seeder at all: keeps dead torrents below every live one."
+            "alive",
+            "Has seeders",
+            1000.0,
+            "Keeps releases with no seeders below every release that has some.",
         ),
         Option(
             "per_doubling", "Per doubling of seeders", 3.0, "10 seeders get about 10 points, 1000 about 30."
