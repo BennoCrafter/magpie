@@ -75,7 +75,7 @@ class Layout(Service):
         Option(
             "episode_template",
             "Episode names",
-            "{title} ({year}) [tmdbid-{tmdbid}]/Season {season:02}/{title} ({year}) {tag}",
+            "{title} ({year}) [tmdbid-{tmdbid}]/Season {season:02}/{title} ({year}) {tag} - {name}",
             "Show folder / season folder / file name.",
         ),
         Option(

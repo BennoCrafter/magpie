@@ -63,6 +63,7 @@ def sent(monkeypatch: pytest.MonkeyPatch) -> dict[str, list]:
         ],
     )
     monkeypatch.setattr(tmdb, "seasons", lambda _id: 2)
+    monkeypatch.setattr(tmdb, "episodes", lambda _id, season: {})
     monkeypatch.setattr(tmdb, "titles", lambda kind, _id: {})
     monkeypatch.setattr(llm, "guess", lambda text, prompt=None: None)
     monkeypatch.setattr(Jellyfin, "updated", lambda self, paths, added=True: out["mediaserver"].extend(paths))

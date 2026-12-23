@@ -1,6 +1,8 @@
-"""TMDB: title search and season counts, cached for an hour."""
+"""TMDB: title search, season counts and episode names, cached for an hour."""
 
+import re
 import time
+import urllib.error
 import urllib.parse
 from typing import Any
 
@@ -102,3 +104,18 @@ def titles(kind: str, tmdb_id: int) -> dict[str, str]:
 
 def seasons(tv_id: int) -> int:
     return get(f"tv/{tv_id}").get("number_of_seasons") or 0
+
+
+def episodes(tv_id: int, season: int) -> dict[int, str]:
+    """The season's episode names by number, without TMDB's stand-ins ("Episode 5"); {} for a season it lacks."""
+    try:
+        found = get(f"tv/{tv_id}/season/{season}").get("episodes", [])
+    except urllib.error.HTTPError as e:
+        if e.code == 404:
+            return {}
+        raise
+    return {
+        e["episode_number"]: e["name"]
+        for e in found
+        if e.get("name") and not re.fullmatch(r"Episode \d+", e["name"])
+    }

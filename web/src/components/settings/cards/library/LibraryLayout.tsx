@@ -22,6 +22,7 @@ const FIELDS: [field: string, means: string][] = [
   ["{season}", "2, or {season:02} for 02"],
   ["{episode}", "5, or {episode:02} for 05"],
   ["{tag}", "S02E05, or S02E05-E06 for a double episode"],
+  ["{name}", "the episode's name from TMDB"],
 ];
 
 export function LibraryLayout() {

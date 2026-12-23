@@ -1,6 +1,7 @@
 """Library layout: folders and name templates, folder rules by category or indexer, and search languages per
 indexer."""
 
+import urllib.error
 from pathlib import Path
 
 import pytest
@@ -42,7 +43,7 @@ def test_templates(root: Path):
     "values, error",
     [
         ({"movie_template": "{title}"}, "needs a folder, a /"),
-        ({"movie_template": "{name}/{title}"}, "unknown placeholder"),
+        ({"movie_template": "{nope}/{title}"}, "unknown placeholder"),
         ({"episode_template": "{title}/{title} S{season:02}"}, "needs {tag}"),
         ({"shows": "../outside"}, "inside the library"),
     ],
@@ -55,9 +56,47 @@ def test_bad_layout(values: dict, error: str):
 def test_examples_of_the_defaults():
     config = app.settings.plugin("service", "layout")
     assert examples(config) == {
-        "episode": "shows/Dexter - Resurrection (2025) [tmdbid-259909]/Season 02/Dexter - Resurrection (2025) S02E05.mkv",
+        "episode": "shows/Dexter - Resurrection (2025) [tmdbid-259909]/Season 02/Dexter - Resurrection (2025) S02E05 - Episode name.mkv",
         "movie": "movies/Dune (2021) [tmdbid-438631]/Dune (2021).mkv",
     }
+
+
+def test_episode_names(root: Path, monkeypatch: pytest.MonkeyPatch):
+    names = {1: "Secrets", 2: "What/Who: Part 1", 3: "Lies"}
+    monkeypatch.setattr(tmdb, "episodes", lambda _id, season: names)
+    show = {"kind": "tv", "id": 1, "title": "Dark", "year": 2017, "confidence": "high"}
+    files = ["Dark.S01E01.mkv", "Dark.S01E01.deu.srt", "Dark.S01E02E03.mkv", "Dark.S01E04.mkv"]
+
+    def dests() -> list[str]:
+        rows = plan(show, [{"name": f, "size": GB} for f in files], app.library.root)
+        return sorted(r["dest"].rsplit("/", 1)[1] for r in rows)
+
+    assert dests() == [
+        "Dark (2017) S01E01 - Secrets.deu.srt",
+        "Dark (2017) S01E01 - Secrets.mkv",
+        "Dark (2017) S01E02-E03 - WhatWho - Part 1 + Lies.mkv",
+        "Dark (2017) S01E04.mkv",  # TMDB has no name for it
+    ]
+    # linked before names were added: a new download replaces that file
+    old = root / "media/library/shows/Dark (2017) [tmdbid-1]/Season 01/Dark (2017) S01E01.mkv"
+    old.parent.mkdir(parents=True)
+    old.touch()
+    assert "Dark (2017) S01E01.mkv" in dests()
+
+
+def test_episode_names_from_tmdb(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.undo()  # the real tmdb.episodes
+    found = {
+        "episodes": [{"episode_number": 1, "name": "Secrets"}, {"episode_number": 2, "name": "Episode 2"}]
+    }
+    monkeypatch.setattr(tmdb, "get", lambda path: found)
+    assert tmdb.episodes(1, 1) == {1: "Secrets"}
+
+    def missing(path: str):
+        raise urllib.error.HTTPError(path, 404, "Not Found", None, None)
+
+    monkeypatch.setattr(tmdb, "get", missing)
+    assert tmdb.episodes(1, 9) == {}
 
 
 def test_folder_rules():

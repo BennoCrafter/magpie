@@ -8,12 +8,13 @@ from guessit import guessit
 
 from magpie import app
 from magpie.naming.text import episodes, first, norm, safe
+from magpie.plugins.services import tmdb
 from magpie.plugins.services.library import lib, sub_exts, subfolder, video_exts
 
 RANK = {"low": 0, "medium": 1, "high": 2}
 
 
-FIELDS = "{title}, {year}, {tmdbid}, {season}, {episode}, {tag}"
+FIELDS = "{title}, {year}, {tmdbid}, {season}, {episode}, {tag}, {name}"
 
 
 def show_folder(root: Path, m: dict) -> str:
@@ -34,8 +35,11 @@ def template(m: dict, config: dict | None = None) -> tuple[str, str]:
     return head, rest
 
 
-def render(text: str, m: dict, season: int | None = None, eps: list[int] | None = None) -> str:
-    """A template filled in: "{title} ({year})" -> "Dune (2021)". Parts left empty go: "Dune ()" -> "Dune"."""
+def render(
+    text: str, m: dict, season: int | None = None, eps: list[int] | None = None, name: str = ""
+) -> str:
+    """A template filled in: "{title} ({year})" -> "Dune (2021)". Parts left empty go: "Dune ()" -> "Dune",
+    "Dark S01E02 - " -> "Dark S01E02"."""
     out = text.format(
         title=safe(m["title"] or ""),
         year=m.get("year") or "",
@@ -43,9 +47,11 @@ def render(text: str, m: dict, season: int | None = None, eps: list[int] | None 
         season=season or 0,
         episode=(eps or [0])[0],
         tag=episode_tag(season or 0, eps) if eps else "",
+        name=safe(name),
     )
     out = re.sub(r"\s*(\(\)|\[\]|\[tmdbid-\])", "", out)
-    return "/".join(" ".join(p.split()).strip(" .") for p in out.split("/"))
+    parts = (re.sub(r"( -)+(?= -|$)", "", " ".join(p.split())) for p in out.split("/"))
+    return "/".join(p.strip(" .") for p in parts)
 
 
 def examples(config: dict) -> dict:
@@ -62,7 +68,7 @@ def examples(config: dict) -> dict:
         if not raw[0].strip() or not raw[1].strip():
             raise ValueError(f"{label} needs a folder, a / and then the file name")
         try:
-            name, rest = (render(t, m, season, eps) for t in raw)
+            name, rest = (render(t, m, season, eps, "Episode name") for t in raw)
         except (KeyError, IndexError, AttributeError):
             raise ValueError(f"{label}: unknown placeholder. You can use {FIELDS}") from None
         except ValueError as e:
@@ -118,7 +124,18 @@ def episode_tag(season: int, eps: list[int]) -> str:
 
 
 def file_dest(m: dict, root: str, folder: str, lang: str, ext: str, season=None, eps=None) -> str:
-    return f"{root}/{folder}/{render(template(m)[1], m, season, eps)}{lang}{ext}"
+    text = template(m)[1]
+    plain = f"{root}/{folder}/{render(text, m, season, eps)}{lang}{ext}"
+    # an episode already there without its name keeps that file name, so a new download replaces it
+    if not eps or "{name" not in text or (Path(lib("library")) / plain).exists():
+        return plain
+    return f"{root}/{folder}/{render(text, m, season, eps, episode_name(m['id'], season, eps))}{lang}{ext}"
+
+
+def episode_name(tv_id: int, season: int, eps: list[int]) -> str:
+    """ "Pilot", or "Pilot + The Cat" for a double episode; cut, as a file name holds 255 bytes at most."""
+    names = tmdb.episodes(tv_id, season)
+    return " + ".join(names[e] for e in eps if names.get(e))[:100]
 
 
 def plan(m: dict, files: list[dict], library: Path | str, root: str | None = None) -> list[dict]:
