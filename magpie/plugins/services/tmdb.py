@@ -16,7 +16,7 @@ _cache = {}
 class Tmdb(Service):
     name = "tmdb"
     label = "TMDB"
-    description = "The movie database magpie checks every download against for the right title, year and number of seasons."
+    description = "Knows the right title, year and seasons of every download."
     section = "matching"
     connection = True
     options = (
@@ -46,7 +46,7 @@ class Tmdb(Service):
 def get(path: str, key: str | None = None, **params: object) -> Any:
     tmdb = plugins.get("service", "tmdb")
     if not (key := key or tmdb.opt("key")):
-        raise RuntimeError("no TMDB API key: Settings → Advanced → TMDB")
+        raise RuntimeError("no TMDB API key: Settings → Connections → TMDB")
     url = f"https://api.themoviedb.org/3/{path}?" + urllib.parse.urlencode({"api_key": key, **params})
     hit = _cache.get(url)
     if hit and hit[0] > time.time():

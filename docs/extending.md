@@ -24,7 +24,8 @@ validates and saves them for you. No UI code.
 2. Give the class a `name` (unique in its kind, the settings key), a `label`, a `description` (one or two sentences
    for someone who doesn't know the internals) and `options`. An option's type is its default's: bool, int, float,
    str, list of str, or dict of lists. Useful flags:
-   - `hint="..."`: what it does, when to change it, an example
+   - `hint="..."`: what it does, when to change it, an example. The first sentence always shows, so keep it short; the
+     rest opens from an info button (the `description` works the same way)
    - `env="NAME"`: the first-run value comes from that environment variable
    - `secret=True`: keys and passwords, never sent to the browser
    - `min=`/`max=`: clamp numbers; `choices=((value, label), ...)`: a dropdown

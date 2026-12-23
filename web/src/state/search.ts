@@ -1,7 +1,10 @@
 // The search runs on the server (magpie/plugins/search.py) and streams its events here: indexers, their status, result
 // rows already recognized and scored, and log lines. The browser only filters and sorts.
 import { createSignal, createStore } from "solid-js";
-import { api, type FilterDef, type Indexer, type Release, type Settings } from "../lib/api";
+import { api } from "../lib/api";
+import type { Indexer } from "../lib/types";
+import type { FilterDef } from "../lib/types";
+import type { Release } from "../lib/types";
 import { type FilterState, SORTS, view } from "../lib/filters";
 import { settings } from "./settings";
 
@@ -13,7 +16,8 @@ export const [results, setResults] = createSignal<Release[]>([]);
 export const [indexers, setIndexers] = createSignal<Indexer[]>([]);
 export const [status, setStatus] = createStore<Record<string, IndexerStatus>>({});
 export const [filterDefs, setFilterDefs] = createSignal<FilterDef[]>([]);
-export const [filters, setFilters] = createStore<FilterState>({ sort: SORTS[0].key });
+export const [filters, setFilters] = createStore<FilterState>({});
+export const [sort, setSort] = createSignal(SORTS[0].key);
 export const [showOther, setShowOther] = createSignal(false);
 export const [wantLabel, setWantLabel] = createSignal(""); // "season 6" or "S06E03"
 /** The fixed spelling the search also ran with, and who fixed it (TMDB, fuzzy match, LLM). */
@@ -21,7 +25,7 @@ export const [fixed, setFixed] = createSignal<{ query: string; title: string; by
 /** Who checks the spelling right now (TMDB, LLM), "" when nobody is. */
 export const [checking, setChecking] = createSignal("");
 const [busy, setBusy] = createSignal(false);
-/** What the current search did, step by step (Settings → Search → Search log). */
+/** What the current search did, step by step (Settings → Appearance → Search log). */
 export const [log, setLog] = createSignal<LogLine[]>([]);
 export const searching = busy;
 export const isOther = (r: Release) => !r.fits;
@@ -42,6 +46,7 @@ export const visible = () =>
     results().filter((r) => (showOther() || r.fits) && (!onlyFrom().size || onlyFrom().has(r.via))),
     filterDefs(),
     filters,
+    sort(),
   );
 
 /** The server's filters, set to the defaults from Settings; again after saving, as a filter may have been turned off. */
@@ -49,7 +54,7 @@ export async function loadFilters(saved = settings()) {
   const defs = await api.filters();
   setFilterDefs(defs);
   setFilters((s) => {
-    for (const f of defs) s[f.key] = saved?.filters[f.key] ?? "";
+    for (const f of defs) s[f.key] = [...(saved?.filters[f.key] ?? [])];
   });
 }
 

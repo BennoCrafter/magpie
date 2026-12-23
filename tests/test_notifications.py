@@ -1,5 +1,5 @@
 from magpie.jobs import cards
-from magpie.jobs.worker import Worker
+from magpie.jobs.notifier import Notifier
 from magpie.plugins.services import discord, pigeon
 
 # the real ones: conftest fakes both for every test
@@ -57,7 +57,7 @@ def test_notification_url_picks_the_service(monkeypatch):
     card = cards.review(cards.SAMPLE)
     settings = {"public_url": "http://magpie.lan"}
     for url in ["https://discord.com/api/webhooks/1/abc", "http://pigeon-notify:8080", ""]:
-        Worker._send(url, card, settings)
+        Notifier.send(url, card, settings)
     assert used == ["discord", ("pigeon", "http://magpie.lan/icon.png")]  # empty: nothing sent
 
 

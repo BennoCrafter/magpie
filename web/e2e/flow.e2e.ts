@@ -145,7 +145,7 @@ test("after seeding, the download is deleted and the library copy stays", async 
 });
 
 test("indexers: reload them by hand, and choose how long they're kept", async ({ page }) => {
-  await openApp(page, {});
+  await openApp(page, { advanced: true });
   await search(page, "sintel", "Sintel 2010 1080p WEB H264 CLASSiCALHD");
   await page.getByRole("button", { name: "Reload indexers" }).click();
   await expect(page.getByText(/\d+ indexers, nothing new|new indexer/)).toBeVisible();
@@ -160,8 +160,7 @@ test("indexers: reload them by hand, and choose how long they're kept", async ({
 
 test("settings: Prowlarr answers its Test, and a source's edits wait for Save", async ({ page }) => {
   await openApp(page, {});
-  await page.getByRole("button", { name: "Settings" }).click();
-  await page.getByRole("button", { name: "Search", exact: true }).click();
+  await page.getByRole("button", { name: "Settings" }).click(); // opens on Connections
   const prowlarr = page.locator("li").filter({ hasText: "Prowlarr" }).first();
   await prowlarr.getByRole("button", { name: "Test" }).click();
   await expect(page.getByText(/Prowlarr .*: \d+ indexers/)).toBeVisible();

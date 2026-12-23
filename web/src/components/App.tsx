@@ -1,30 +1,35 @@
 // The page: a header, the search area, and downloads placed by the chosen layout (Settings → Appearance).
 import { createSignal, Match, onSettled, Show, Switch } from "solid-js";
-import { appearance, narrow, setAppearance } from "../lib/appearance";
-import { confetti } from "../lib/fx";
-import { onLanded, setDownloadsOpen, downloadsOpen, setHighlighted } from "../state/jobs";
-import { query, runSearch } from "../state/search";
-import { Downloads, downloadsSummary } from "./Downloads";
-import { EmptyState } from "./EmptyState";
-import { Header } from "./Header";
-import { Login } from "./Login";
-import { ready } from "../state/settings";
-import { loginNeeded } from "../lib/api";
-import { Results } from "./Results";
-import { SearchBar } from "./SearchBar";
-import { SearchLog } from "./SearchLog";
-import { SettingsDialog, SettingsPage } from "./Settings";
-import { Strip } from "./Strip";
-import { Toolbar } from "./Toolbar";
-import { ConfirmHost } from "./ui/confirm";
+import { Downloads, downloadsSummary } from "./downloads/Downloads";
+import { ResizeHandle } from "./downloads/ResizeHandle";
+import { Strip } from "./downloads/Strip";
+import { EmptyState } from "./search/EmptyState";
+import { Results } from "./search/Results";
+import { SearchBar } from "./search/SearchBar";
+import { SearchLog } from "./search/SearchLog";
+import { Toolbar } from "./search/Toolbar";
+import { SettingsDialog, SettingsPage } from "./settings/Settings";
+import { Setup } from "./setup/Setup";
+import { Header } from "./shell/Header";
+import { Login } from "./shell/Login";
 import { Modal } from "./ui/Modal";
-import { ToastHost, toast } from "./ui/toast";
+import { ConfirmHost } from "./ui/confirm";
+import { toast, ToastHost } from "./ui/toast";
+import { loginNeeded } from "../lib/api";
+import { appearance, narrow } from "../lib/appearance";
+import { confetti } from "../lib/fx";
+import { downloadsOpen, onLanded, setDownloadsOpen, setHighlighted } from "../state/jobs";
+import { query, runSearch } from "../state/search";
+import { ready, settings } from "../state/settings";
 
 export function App() {
   const [settingsOpen, setSettingsOpen] = createSignal(false);
   // #settings/<section> shows Settings as a page of its own
   const [hash, setHash] = createSignal(location.hash);
-  const settingsPage = () => hash().match(/^#settings(?:\/(\w+))?/)?.[1] ?? (hash().startsWith("#settings") ? "general" : null);
+  const settingsPage = () => hash().match(/^#settings(?:\/(\w+))?/)?.[1] ?? (hash().startsWith("#settings") ? "connections" : null);
+  // #setup/<step>, and a new install until the wizard is finished or skipped
+  const setupStep = () => hash().match(/^#setup(?:\/(\w+))?/);
+  const inSetup = () => !!setupStep() || settings()?.setup_done === false;
   const [tab, setTab] = createSignal<"search" | "downloads">("search");
   const [searchKey, setSearchKey] = createSignal(0); // remounts the search box when a query is set from outside
   // the side column needs room; on narrow screens it becomes the drawer
@@ -110,6 +115,7 @@ export function App() {
     <Show when={ready()}>
     <Show when={!loginNeeded()} fallback={<Login />}>
     <Show when={settingsPage() === null} fallback={<><SettingsPage section={settingsPage() as string} /><ConfirmHost /><ToastHost /></>}>
+    <Show when={!inSetup()} fallback={<Setup step={setupStep()?.[1]} />}>
       <Show
         when={layout() === "column"}
         fallback={
@@ -150,43 +156,6 @@ export function App() {
     </Show>
     </Show>
     </Show>
-  );
-}
-
-/** The left edge of the downloads column or drawer: drag to make it wider or narrower (remembered in this browser). */
-function ResizeHandle() {
-  const start = (e: PointerEvent) => {
-    e.preventDefault(); // else the press starts a text selection that the drag then extends
-    const x0 = e.clientX;
-    const w0 = appearance.sideWidth;
-    const move = (m: PointerEvent) => {
-      const width = Math.round(Math.min(Math.max(w0 + x0 - m.clientX, 320), Math.min(900, window.innerWidth - 480)));
-      setAppearance((s) => {
-        s.sideWidth = width;
-      });
-    };
-    const stop = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", stop);
-      document.body.style.removeProperty("user-select");
-    };
-    document.body.style.userSelect = "none";
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", stop);
-  };
-  return (
-    <div
-      role="separator"
-      aria-orientation="vertical"
-      aria-label="Resize downloads"
-      title="Drag to resize; double-click to reset"
-      onPointerDown={start}
-      onDblClick={() =>
-        setAppearance((s) => {
-          s.sideWidth = 420;
-        })
-      }
-      class="absolute top-0 bottom-0 -left-1 z-10 w-2 cursor-col-resize transition-colors hover:bg-primary/30"
-    />
+    </Show>
   );
 }

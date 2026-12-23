@@ -25,8 +25,8 @@ class Llm(Service):
     name = "llm"
     label = "LLM"
     description = (
-        "magpie asks it only when it can't tell what a release is, and to fix typos in searches. A small local model "
-        "is enough. A cloud model is more accurate but costs a little per question."
+        "Helps with unclear release names and typos in searches. magpie asks it only when it can't tell by itself. A "
+        "small local model is enough; a cloud model is more accurate but costs a little per question."
     )
     section = "matching"
     connection = True
@@ -52,8 +52,7 @@ class Llm(Service):
             "model",
             "Model",
             "",
-            "Pick one of the provider's models, or leave empty for its default (qwen3:4b on Ollama, claude-opus-5-5 "
-            "on Claude).",
+            "Leave empty for the provider's default. That is qwen3:4b on Ollama and claude-opus-5-5 on Claude.",
             suggest=True,
             env=("LLM_MODEL", "OLLAMA_MODEL"),
         ),
@@ -122,7 +121,8 @@ class Llm(Service):
     def models(self) -> list[str]:
         limit = "?limit=1000" if self.opt("provider") == "anthropic" else ""  # Anthropic pages 20 by default
         return sorted(
-            m["id"] for m in request(f"{self.base()}/models{limit}", headers=self.headers(), timeout=10)["data"]
+            m["id"]
+            for m in request(f"{self.base()}/models{limit}", headers=self.headers(), timeout=10)["data"]
         )
 
     def suggestions(self, key: str) -> list[str]:

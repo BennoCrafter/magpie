@@ -13,3 +13,9 @@ export function ago(date: string) {
 export const pad = (n: number) => String(n).padStart(2, "0");
 
 export const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
+
+/** [first sentence, the rest]: settings show the first and keep the rest behind an info button. */
+export function firstSentence(text: string): [string, string] {
+  const m = text.match(/^(.+?(?<!\b(?:e\.g|i\.e|etc))[.!?])\s+(.+)$/s);
+  return m ? [m[1], m[2]] : [text, ""];
+}

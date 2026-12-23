@@ -79,7 +79,7 @@ def test_anime_job_and_moving_it(root: Path, monkeypatch: pytest.MonkeyPatch):
     qbit = FakeQbit({**torrent("abc", 1), "state": "uploading", "progress": 1}, files)
     monkeypatch.setattr(plugins.client(), "_api", qbit)
     app.settings.save({"path_rules": [{"field": "category", "value": "anime", "path": "anime"}]})
-    jid = app.worker.add(
+    jid = app.actions.add(
         "Dexter.Resurrection.S02E01.1080p", "magnet:?xt=urn:btih:abc", categories=["TV/Anime"]
     )
     app.worker.sync()
@@ -87,8 +87,8 @@ def test_anime_job_and_moving_it(root: Path, monkeypatch: pytest.MonkeyPatch):
     assert j["target"] == "anime" and j["status"] == "linked"
     assert j["linked"][0].startswith("anime/Dexter - Resurrection (2025) [tmdbid-259909]/Season 02/")
     with pytest.raises(ValueError):
-        app.worker.rematch(jid, {"target": "elsewhere"})
-    app.worker.rematch(jid, {"target": "shows"})  # picked in the review: the files move
+        app.actions.rematch(jid, {"target": "elsewhere"})
+    app.actions.rematch(jid, {"target": "shows"})  # picked in the review: the files move
     j = app.jobs.get(jid)
     lib = root / "media/library"
     assert j["linked"][0].startswith("shows/") and (lib / j["linked"][0]).exists()

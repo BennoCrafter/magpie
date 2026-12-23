@@ -2,7 +2,10 @@
 // that talk to another service (connections) keep their edits until you press Save, and register here so Cmd/Ctrl+S
 // and leaving the page know about them.
 import { createSignal, createStore, snapshot } from "solid-js";
-import { api, type PluginInfo, type Settings } from "../../lib/api";
+import { api } from "../../lib/api";
+import type { Settings } from "../../lib/types";
+import type { Draft } from "../../lib/types";
+import type { PluginInfo } from "../../lib/types";
 import { loadFilters } from "../../state/search";
 import { setSettings, settings } from "../../state/settings";
 
@@ -52,6 +55,30 @@ export function change(apply: (s: Settings) => unknown, part: (s: Settings) => P
     save(out);
   }, 500);
 }
+
+/** How a connection is doing, for its badge. off: nobody set it up yet; label: other words than the usual ones. */
+export type Check = { state: "checking" | "ok" | "bad" | "off"; text: string; label?: string };
+export const [checks, setChecks] = createSignal<Record<string, Check>>({});
+const asked: Record<string, number> = {}; // the latest question per connection: a slower, older answer is dropped
+
+/** Ask a connection how it is, with its saved values. byHand: the Test button, which also retries a refused login. */
+export async function check(id: string, target: Draft, untouched: boolean, byHand = false): Promise<Check> {
+  const n = (asked[id] = (asked[id] ?? 0) + 1);
+  const set = (c: Check) => {
+    if (asked[id] === n) setChecks((all) => ({ ...all, [id]: c }));
+    return c;
+  };
+  set({ state: "checking", text: "" });
+  try {
+    return set({ state: "ok", text: (await api.test(target, !byHand)).text });
+  } catch (e) {
+    return set(untouched && !byHand ? { state: "off", text: "" } : { state: "bad", text: (e as Error).message });
+  }
+}
+
+/** Still as it came: no secret stored and every option at its default. */
+export const untouched = (info: PluginInfo | undefined, values: Record<string, unknown>, secretsSet?: string[]) =>
+  !!info && !secretsSet?.length && info.options.every((o) => same(values[o.key] ?? o.default, o.default));
 
 // connection cards with unsaved edits: id -> their save
 const [unsaved, setUnsaved] = createSignal<Record<string, () => Promise<unknown>>>({});

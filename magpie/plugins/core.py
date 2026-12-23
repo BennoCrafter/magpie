@@ -17,7 +17,7 @@ class Option:
     key: str
     label: str
     default: Any
-    hint: str = ""
+    hint: str = ""  # the first sentence always shows, the rest behind an info button
     env: (
         str | tuple[str, ...]
     ) = ()  # the first-run value comes from the first of these environment variables set
@@ -65,7 +65,9 @@ class Plugin:
     kind: ClassVar[str] = ""
     name: ClassVar[str] = ""  # unique within its kind, the key in settings
     label: ClassVar[str] = ""
-    description: ClassVar[str] = ""  # one or two sentences: what it does and when to change it
+    description: ClassVar[str] = (
+        ""  # what it does; the first sentence always shows, the rest behind an info button
+    )
     options: ClassVar[tuple[Option, ...]] = ()
     switchable: ClassVar[bool] = False  # can be turned off in Settings
     section: ClassVar[str] = ""  # where Settings shows it: search, downloads, matching, notifications
@@ -89,6 +91,10 @@ class Plugin:
         """Values to offer for an option with suggest=True, or (value, label) pairs. A list option shows them as
         checkboxes."""
         return []
+
+    def problem(self) -> str:
+        """Known trouble that asking again would only make worse, like a refused login; "" when there is none."""
+        return ""
 
     def test(self) -> str:
         """Ask the service with the current options; a sentence about what answered, or raise with what's wrong."""
@@ -174,7 +180,7 @@ def mediaserver() -> Any:
 
 
 def catalog() -> list[dict]:
-    """Every plugin with its options, for Settings → Advanced."""
+    """Every plugin with its options, for Settings."""
     return [
         {
             "kind": kind,

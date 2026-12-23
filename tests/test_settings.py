@@ -144,3 +144,24 @@ def test_folder_status(tmp_path):
     s = folders(str(tmp_path / "downloads"), str(tmp_path / "nope"))
     assert s["library"] == {"found": False, "writable": False, "free": None} and s["same_disk"] is None
     assert folders("", "")["downloads"]["found"] is False  # an empty path isn't the current folder
+
+
+def test_default_filters_hold_several():
+    assert app.settings.get()["filters"]["resolution"] == []
+    s = app.settings.save({"filters": {"resolution": ["2160p", "1080p"], "codec": "x265", "language": ""}})
+    assert s["filters"]["resolution"] == ["2160p", "1080p"]
+    assert (
+        s["filters"]["codec"] == ["x265"] and s["filters"]["language"] == []
+    )  # an old backup's single values
+    app.settings.file.write_text('{"filters": {"codec": "x264"}}')  # saved before several could be picked
+    assert app.settings.get()["filters"]["codec"] == ["x264"]
+
+
+def test_setup_wizard_only_on_new_installs(tmp_path):
+    assert app.settings.get()["setup_done"] is False  # and saving a step doesn't end it
+    assert app.settings.save({"setup_done": True})["setup_done"] is True
+    old = tmp_path / "old"  # set up through the environment: jobs, but never saved settings
+    old.mkdir()
+    (old / "jobs.db").touch()
+    app.init(old)
+    assert app.settings.get()["setup_done"] is True

@@ -4,7 +4,7 @@ import urllib.error
 import urllib.request
 from http.cookiejar import CookieJar
 from pathlib import Path
-from typing import Any
+from typing import Any, ClassVar
 
 from magpie import plugins
 from magpie.models import Torrent
@@ -39,9 +39,9 @@ class QBittorrent(DownloadClient):
             "downloads",
             "Downloads folder as qBittorrent sees it",
             "/downloads",
-            "If qBittorrent runs in a container, it may call the downloads folder something else than magpie "
-            "does, for example /downloads instead of /media/downloads. Enter qBittorrent's name for it here so "
-            "magpie can find the files. The suggestion is qBittorrent's default save path.",
+            "Its own name for the downloads folder. In a container that may be /downloads where magpie says "
+            "/media/downloads, and magpie needs it to find the files. The suggestion is qBittorrent's default save "
+            "path.",
             env="QBIT_DOWNLOADS",
             suggest=True,
         ),
@@ -54,12 +54,24 @@ class QBittorrent(DownloadClient):
         ),
     )
 
+    # (url, user, password) qBittorrent turned down -> why. Shared by all instances and never tried again until Test:
+    # after a few wrong logins qBittorrent bans magpie's address
+    _refused: ClassVar[dict[tuple[str, str, str], str]] = {}
+
     def __init__(self, config: dict | None = None) -> None:
         super().__init__(config)
         self._opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(CookieJar()))
 
+    def _login(self) -> tuple[str, str, str]:
+        return self.opt("url"), self.opt("user"), self.opt("password")
+
+    def problem(self) -> str:
+        return self._refused.get(self._login(), "")
+
     def _api(self, path: str, data: dict | None = None) -> Any:
-        url = self.opt("url")
+        if known := self.problem():
+            raise RuntimeError(known)
+        url, user, password = login = self._login()
         for attempt in (1, 2):
             try:
                 return request(f"{url}/api/v2/{path}", data, headers={"Referer": url}, opener=self._opener)
@@ -69,15 +81,23 @@ class QBittorrent(DownloadClient):
                 try:  # qBittorrent 4 answers "Ok." / "Fails.", 5 answers 204 on success
                     ok = request(
                         f"{url}/api/v2/auth/login",
-                        {"username": self.opt("user"), "password": self.opt("password")},
+                        {"username": user, "password": password},
                         headers={"Referer": url},
                         opener=self._opener,
                         raw=True,
                     )
-                except urllib.error.HTTPError:
-                    ok = "Fails."
+                except urllib.error.HTTPError as refused:
+                    if refused.code not in (401, 403):  # a proxy's 502, say: worth trying again
+                        raise
+                    ok = "Banned" if refused.code == 403 else "Fails."
                 if ok.strip() not in ("Ok.", ""):
-                    raise RuntimeError("qBittorrent login failed: check the username and password") from e
+                    self._refused[login] = (
+                        "qBittorrent blocked magpie after too many wrong logins: check the username and password, "
+                        "restart qBittorrent, then press Test"
+                        if ok == "Banned"
+                        else "qBittorrent refused the login: check the username and password"
+                    )
+                    raise RuntimeError(self._refused[login]) from e
 
     def add(self, url: str, job_id: int) -> None:
         tags = f"{self.opt('tag')},g{job_id}"
@@ -100,6 +120,7 @@ class QBittorrent(DownloadClient):
         self._api("torrents/delete", {"hashes": torrent_hash, "deleteFiles": "true"})
 
     def test(self) -> str:
+        self._refused.pop(self._login(), None)  # asked for by hand: one more try
         version = self._api("app/version")
         return f"qBittorrent {version}: {len(self.torrents())} torrents of magpie"
 

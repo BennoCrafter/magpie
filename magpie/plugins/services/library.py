@@ -143,7 +143,7 @@ class VideoRules(Service):
 class Confidence(Service):
     name = "confidence"
     label = "How sure a match must be"
-    description = 'Each download gets a score from 0 to 100 for how well its name matches the TMDB title. With "If the match is confident" under General, only sure matches go into the library on their own.'
+    description = 'The score a match needs to count as sure. Each download gets 0 to 100 for how well its name fits the TMDB title. Under "When a download finishes" you choose whether only sure matches go into the library on their own.'
     section = "matching"
     options = (
         Option(

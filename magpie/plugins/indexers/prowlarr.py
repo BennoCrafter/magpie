@@ -41,7 +41,7 @@ class Prowlarr(IndexerBackend):
             "url_for_client",
             "Prowlarr as the download client sees it",
             "http://localhost:9696",
-            "Some results are .torrent links to Prowlarr itself, which the download client fetches on its own. "
+            "How the download client reaches Prowlarr. Some results are .torrent links to Prowlarr itself, which it fetches on its own. "
             "qBittorrent behind a VPN container usually reaches Prowlarr at http://localhost:9696, the default. Leave "
             "empty if the client uses the same URL as magpie.",
             env="PROWLARR_FOR_QBIT",
@@ -69,8 +69,8 @@ class Prowlarr(IndexerBackend):
             "unpause_seconds",
             "Unpause retry (s)",
             60,
-            "Prowlarr pauses an indexer for several minutes after one failed request. magpie asks Prowlarr to test it "
-            "again at most this often, which ends the pause once the site answers.",
+            "How often magpie may end an indexer's pause. Prowlarr pauses one for several minutes after a failed "
+            "request; magpie then asks it to test the indexer again, which ends the pause once the site answers.",
             min=0,
             more=True,
         ),

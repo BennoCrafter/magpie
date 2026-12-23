@@ -1,6 +1,7 @@
 """What each API path does. Handlers get the query (GET) or the JSON body (POST) and return JSON."""
 
 import os
+import urllib.error
 from pathlib import Path
 
 from magpie import app, plugins
@@ -14,7 +15,7 @@ VERSION = os.environ.get("MAGPIE_VERSION", "dev")  # the release tag, set by the
 
 def add_job(body: dict) -> dict:
     return {
-        "id": app.worker.add(
+        "id": app.actions.add(
             body.get("title", ""),
             body.get("url"),
             body.get("size"),
@@ -61,12 +62,21 @@ def draft(body: dict):
 
 
 def test(body: dict) -> dict:
-    """Settings' "Test": asks the service with the values in the card, saved or not."""
+    """Settings' "Test": asks the service with the values in the card, saved or not. "auto": the status badges ask, not
+    a person, so a known problem is the answer (a refused login isn't tried again)."""
     p = draft(body)
+    if body.get("auto") and (known := p.problem()):
+        raise ValueError(known)
     try:
         return {"text": p.test()}
     except ValueError:
         raise
+    except urllib.error.HTTPError as e:
+        raise ValueError(f"{p.label} answered {e.code} {e.reason}") from e
+    except urllib.error.URLError as e:
+        raise ValueError(
+            f"{p.label} can't be reached: {getattr(e.reason, 'strerror', None) or e.reason}"
+        ) from e
     except Exception as e:
         raise ValueError(f"{p.label}: {e}") from e
 
@@ -95,7 +105,7 @@ def open_in_library(job_id: int) -> dict:
 
 
 def test_webhook(body: dict) -> dict:
-    app.worker.test_webhook(body.get("url"))
+    app.notifier.test(body.get("url"))
     return {}
 
 
@@ -107,6 +117,7 @@ GET = {
     "/api/suggest": lambda q: search.suggest(q.get("q", "").strip()),
     "/api/filters": lambda q: [f.definition() for f in plugins.active("filter")] + custom_filters(),
     "/api/jobs/open": lambda q: open_in_library(int(q.get("id", 0))),
+    "/api/client": lambda q: {"problem": plugins.client().problem()},
     "/api/plugins": lambda q: plugins.catalog(),
     "/api/settings/folders": lambda q: library.folders(q.get("downloads", ""), q.get("library", "")),
     "/api/torrents": lambda q: [
@@ -116,7 +127,7 @@ GET = {
 }
 POST = {
     "/api/jobs": add_job,
-    "/api/torrents/import": lambda body: {"id": app.worker.import_torrent(str(body.get("hash", "")))},
+    "/api/torrents/import": lambda body: {"id": app.actions.import_torrent(str(body.get("hash", "")))},
     "/api/settings": lambda body: app.settings.save(body),
     "/api/settings/test-webhook": test_webhook,
     "/api/settings/test": test,
@@ -124,9 +135,9 @@ POST = {
     "/api/settings/layout": layout,
 }
 JOB_ACTIONS = {
-    "confirm": lambda job_id, body: app.worker.confirm(job_id),
-    "cancel": lambda job_id, body: app.worker.cancel(job_id),
-    "remove": lambda job_id, body: app.worker.remove(job_id),
-    "unlink": lambda job_id, body: app.worker.unlink(job_id),
-    "match": lambda job_id, body: app.worker.rematch(job_id, body),
+    "confirm": lambda job_id, body: app.actions.confirm(job_id),
+    "cancel": lambda job_id, body: app.actions.cancel(job_id),
+    "remove": lambda job_id, body: app.actions.remove(job_id),
+    "unlink": lambda job_id, body: app.actions.unlink(job_id),
+    "match": lambda job_id, body: app.actions.rematch(job_id, body),
 }

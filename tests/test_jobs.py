@@ -1,12 +1,15 @@
 """The job flow: the real QBittorrent class over a fake Web API, so its state mapping is tested too."""
 
 import time
+import urllib.error
 from pathlib import Path
 
 import pytest
 from conftest import GB
 
 from magpie import app, plugins
+from magpie.api import routes
+from magpie.plugins.clients import qbittorrent
 
 SHOW = "shows/Dexter - Resurrection (2025)/Season 02/Dexter - Resurrection (2025)"
 
@@ -68,7 +71,7 @@ def test_review_fix_link_cleanup_unlink(root: Path, sent: dict, monkeypatch: pyt
     monkeypatch.setattr(plugins.client(), "_api", qbit)
     worker = app.worker
 
-    jid = worker.add("Dexter.Resurrection.S02.1080p", "magnet:?xt=urn:btih:abc")
+    jid = app.actions.add("Dexter.Resurrection.S02.1080p", "magnet:?xt=urn:btih:abc")
     worker.sync()
     j = app.jobs.get(jid)
     assert (j["status"], j["hash"], j["match"]["id"], len(j["files"])) == ("downloading", "abc", 259909, 6)
@@ -83,7 +86,7 @@ def test_review_fix_link_cleanup_unlink(root: Path, sent: dict, monkeypatch: pyt
     )  # Bonus.mkv has no episode number -> low -> wait for the user
     assert any("Needs review" in n for n in sent["discord"])
 
-    worker.rematch(jid, {"files": [{"name": f"{pack}/Bonus.mkv", "season": 2, "episodes": [3]}]})
+    app.actions.rematch(jid, {"files": [{"name": f"{pack}/Bonus.mkv", "season": 2, "episodes": [3]}]})
     j = app.jobs.get(jid)
     assert j["status"] == "linked" and len(j["linked"]) == 4
     ep1 = lib / f"{SHOW} S02E01.mkv"
@@ -100,7 +103,7 @@ def test_review_fix_link_cleanup_unlink(root: Path, sent: dict, monkeypatch: pyt
     worker.sync()
     assert qbit.deleted == ["abc"] and app.jobs.get(jid)["cleaned"] == 1
 
-    worker.unlink(jid)
+    app.actions.unlink(jid)
     assert not ep1.exists() and app.jobs.get(jid)["linked"] == []
     assert (lib / "shows").is_dir()  # empty show folders go, the library root stays
 
@@ -116,7 +119,7 @@ def test_finished_episodes_link_early(root: Path, sent: dict, monkeypatch: pytes
     monkeypatch.setattr(plugins.client(), "_api", qbit)
     app.settings.save({"notify": {"review": True, "stalled": True, "failed": True, "added": True}})
 
-    jid = app.worker.add("Dexter.Resurrection.S02.720p", "magnet:?xt=urn:btih:def")
+    jid = app.actions.add("Dexter.Resurrection.S02.720p", "magnet:?xt=urn:btih:def")
     app.worker.sync()
     assert app.jobs.get(jid)["linked"] in (None, [])  # nothing finished yet
     files[0]["progress"] = 1
@@ -140,7 +143,7 @@ def test_demo_client(root: Path):
     app.settings.save(
         {"use": {"client": "demo"}, "plugins": {"client.demo": {"find_peers": 0, "download": 0, "seed": 0}}}
     )
-    jid = app.worker.add("Dune.2021.1080p", "magnet:?xt=urn:btih:d00d&dn=Dune.2021.1080p&xl=4000000000")
+    jid = app.actions.add("Dune.2021.1080p", "magnet:?xt=urn:btih:d00d&dn=Dune.2021.1080p&xl=4000000000")
     app.worker.sync()  # plans the files
     time.sleep(0.01)
     app.worker.sync()  # done -> linked
@@ -153,7 +156,7 @@ def test_demo_client(root: Path):
 
 def test_rejects_non_torrent_links():
     with pytest.raises(ValueError):
-        app.worker.add("x", "file:///etc/passwd")
+        app.actions.add("x", "file:///etc/passwd")
 
 
 def test_old_jobs_get_posters(monkeypatch: pytest.MonkeyPatch):
@@ -171,7 +174,12 @@ def test_import_tagged_by_hand(root: Path, sent: dict, monkeypatch: pytest.Monke
     files = [{"name": "Dexter.Resurrection.S02E01.1080p.mkv", "size": GB, "progress": 1}]
     downloaded(root, files)
     qbit = FakeQbit(
-        {**torrent("abc", 0), "tags": "magpie", "name": "Dexter.Resurrection.S02E01.1080p", "state": "pausedUP"},
+        {
+            **torrent("abc", 0),
+            "tags": "magpie",
+            "name": "Dexter.Resurrection.S02E01.1080p",
+            "state": "pausedUP",
+        },
         files,
     )
     monkeypatch.setattr(plugins.client(), "_api", qbit)
@@ -194,10 +202,10 @@ def test_import_picked_from_client(root: Path, monkeypatch: pytest.MonkeyPatch):
     app.worker.sync()
     assert app.jobs.all() == []  # untagged torrents are left alone
     assert [t.hash for t in plugins.client().untracked()] == ["abc"]
-    jid = app.worker.import_torrent("abc")
+    jid = app.actions.import_torrent("abc")
     assert app.jobs.get(jid)["imported"] == 1 and plugins.client().untracked() == []
     with pytest.raises(ValueError):
-        app.worker.import_torrent("abc")
+        app.actions.import_torrent("abc")
 
 
 def test_failed_import_is_not_retried(root: Path, monkeypatch: pytest.MonkeyPatch):
@@ -206,3 +214,51 @@ def test_failed_import_is_not_retried(root: Path, monkeypatch: pytest.MonkeyPatc
     app.worker.sync()
     app.worker.sync()
     assert [j["status"] for j in app.jobs.all()] == ["error"]
+
+
+@pytest.fixture
+def refusing(monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """qBittorrent over HTTP that only takes the password "right"; the list holds every login tried."""
+    logins, inside = [], []
+
+    def request(url: str, data: dict | None = None, **_):
+        if url.endswith("auth/login"):
+            logins.append(data["password"])
+            inside[:] = [1] if data["password"] == "right" else []
+            return "Ok." if inside else "Fails."
+        if not inside:
+            raise urllib.error.HTTPError(url, 403, "Forbidden", None, None)
+        return "v5.0" if url.endswith("version") else []
+
+    monkeypatch.setattr(qbittorrent, "request", request)
+    monkeypatch.setattr(qbittorrent.QBittorrent, "_refused", {})
+    return logins
+
+
+def test_refused_login_is_not_retried(refusing: list[str]):
+    qbit = plugins.client()
+    app.settings.save({"plugins": {"client.qbittorrent": {"password": "wrong"}}})
+    for _ in range(3):
+        with pytest.raises(RuntimeError, match="refused the login"):
+            app.worker.sync()
+    assert refusing == ["wrong"] and "refused" in qbit.problem()
+    with pytest.raises(ValueError, match="refused"):  # the badges don't try again, the Test button does
+        routes.test({"plugin": "client.qbittorrent", "auto": True})
+    assert refusing == ["wrong"]
+    with pytest.raises(ValueError, match="refused"):
+        routes.test({"plugin": "client.qbittorrent"})
+    assert refusing == ["wrong", "wrong"]
+    app.settings.save({"plugins": {"client.qbittorrent": {"password": "right"}}})
+    app.worker.sync()  # another password: goes on by itself
+    assert refusing[-1] == "right" and qbit.problem() == ""
+
+
+def test_cancel_works_without_the_client(refusing: list[str]):
+    job = app.jobs.add(title="x", status="downloading", hash="abc", created=time.time())
+    assert "may still be in qBittorrent" in app.actions.cancel(job)["warning"]
+    assert app.jobs.get(job)["status"] == "cancelled"
+    app.settings.save({"plugins": {"client.qbittorrent": {"password": "right"}}})
+    job = app.jobs.add(title="y", status="downloading", hash="def", created=time.time())
+    assert app.actions.cancel(job) == {"warning": None}
+    job = app.jobs.add(title="z", status="downloading", created=time.time())  # not listed by the client yet
+    assert "doesn't list" in app.actions.cancel(job)["warning"]
