@@ -42,8 +42,8 @@ end into `dev/media/library`. Put `TMDB_KEY` and `PROWLARR_KEY` in `.env`, plus 
   by default, model `qwen3:4b`) only steps in when that finds nothing. The match gets a 0–100 score from title similarity, capped
   by every doubt (LLM guess, year, same-named titles, season); 85+ is "high", 60+ "medium", an LLM guess at most 80.
 - **Link:** when qBittorrent finishes, each file gets a Jellyfin name
-  (`shows/Title (Year) [tmdbid-N]/Season 02/Title (Year) S02E01 - Episode name.mkv`, templates in
-  Settings → Library → Library layout). An existing `Title (Year)` folder is reused. Folder rules send releases by indexer category or indexer
+  (`shows/Title (Year) [tmdbid-N]/Season 02/Title (Year) S02E01.mkv`, templates in Settings → Library → Library
+  layout, where `{episode_name}` adds the episode's name). An existing `Title (Year)` folder is reused. Folder rules send releases by indexer category or indexer
   elsewhere (e.g. `TV/Anime` → `anime/`); the review can change the folder.
   Whether it links on its own depends on the policy in Settings; anything unsure waits in the job list.
 - **Cleanup:** qBittorrent stops seeding at its share limit; magpie then deletes the torrent and its download.

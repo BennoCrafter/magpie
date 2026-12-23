@@ -56,7 +56,7 @@ def test_bad_layout(values: dict, error: str):
 def test_examples_of_the_defaults():
     config = app.settings.plugin("service", "layout")
     assert examples(config) == {
-        "episode": "shows/Dexter - Resurrection (2025) [tmdbid-259909]/Season 02/Dexter - Resurrection (2025) S02E05 - Episode name.mkv",
+        "episode": "shows/Dexter - Resurrection (2025) [tmdbid-259909]/Season 02/Dexter - Resurrection (2025) S02E05.mkv",
         "movie": "movies/Dune (2021) [tmdbid-438631]/Dune (2021).mkv",
     }
 
@@ -64,6 +64,8 @@ def test_examples_of_the_defaults():
 def test_episode_names(root: Path, monkeypatch: pytest.MonkeyPatch):
     names = {1: "Secrets", 2: "What/Who: Part 1", 3: "Lies"}
     monkeypatch.setattr(tmdb, "episodes", lambda _id, season: names)
+    template = app.settings.plugin("service", "layout")["episode_template"] + " - {episode_name}"
+    app.settings.save({"plugins": {"service.layout": {"episode_template": template}}})
     show = {"kind": "tv", "id": 1, "title": "Dark", "year": 2017, "confidence": "high"}
     files = ["Dark.S01E01.mkv", "Dark.S01E01.deu.srt", "Dark.S01E02E03.mkv", "Dark.S01E04.mkv"]
 

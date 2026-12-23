@@ -14,7 +14,7 @@ from magpie.plugins.services.library import lib, sub_exts, subfolder, video_exts
 RANK = {"low": 0, "medium": 1, "high": 2}
 
 
-FIELDS = "{title}, {year}, {tmdbid}, {season}, {episode}, {tag}, {name}"
+FIELDS = "{title}, {year}, {tmdbid}, {season}, {episode}, {tag}, {episode_name}"
 
 
 def show_folder(root: Path, m: dict) -> str:
@@ -47,7 +47,7 @@ def render(
         season=season or 0,
         episode=(eps or [0])[0],
         tag=episode_tag(season or 0, eps) if eps else "",
-        name=safe(name),
+        episode_name=safe(name),
     )
     out = re.sub(r"\s*(\(\)|\[\]|\[tmdbid-\])", "", out)
     parts = (re.sub(r"( -)+(?= -|$)", "", " ".join(p.split())) for p in out.split("/"))
@@ -127,7 +127,7 @@ def file_dest(m: dict, root: str, folder: str, lang: str, ext: str, season=None,
     text = template(m)[1]
     plain = f"{root}/{folder}/{render(text, m, season, eps)}{lang}{ext}"
     # an episode already there without its name keeps that file name, so a new download replaces it
-    if not eps or "{name" not in text or (Path(lib("library")) / plain).exists():
+    if not eps or "{episode_name" not in text or (Path(lib("library")) / plain).exists():
         return plain
     return f"{root}/{folder}/{render(text, m, season, eps, episode_name(m['id'], season, eps))}{lang}{ext}"
 
