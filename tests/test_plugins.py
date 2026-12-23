@@ -61,6 +61,10 @@ def test_llm_providers(monkeypatch: pytest.MonkeyPatch):
     assert headers["Authorization"] == "Bearer or"
     assert llm.Llm({"provider": "ollama", "url": "http://box:11434"}).base() == "http://box:11434/v1"
     assert llm.Llm({"provider": "anthropic"}).model() == "claude-opus-5-5"
+    claude = llm.Llm({"provider": "anthropic", "key": "sk"})
+    claude.ask("hi")
+    url, _, headers = sent[-1]
+    assert url == "https://api.anthropic.com/v1/chat/completions" and headers["x-api-key"] == "sk"
 
 
 def test_prowlarr_links_for_the_client():

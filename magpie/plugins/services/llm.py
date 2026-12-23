@@ -1,10 +1,9 @@
-"""The LLM: fallback when guessit + TMDB find nothing, and typo fixes for searches. Claude goes through Anthropic's own
-API; every other provider through the OpenAI-compatible one (Ollama, LM Studio, OpenAI, OpenRouter, or any URL)."""
+"""The LLM: fallback when guessit + TMDB find nothing, and typo fixes for searches. Every provider goes through the
+OpenAI-compatible API (Ollama, LM Studio, OpenAI, Claude, OpenRouter, or any URL): the Anthropic SDK cost ~85 MiB
+of RAM."""
 
 import json
 import re
-
-import anthropic
 
 from magpie import app, plugins
 from magpie.net import request
@@ -15,12 +14,10 @@ PROVIDERS = {  # name -> (label, API URL, default model)
     "ollama": ("Ollama (on your server)", "http://localhost:11434/v1", "qwen3:4b"),
     "lmstudio": ("LM Studio", "http://localhost:1234/v1", ""),
     "openai": ("ChatGPT (OpenAI)", "https://api.openai.com/v1", ""),
-    "anthropic": ("Claude (Anthropic)", "https://api.anthropic.com", "claude-opus-5-5"),
+    "anthropic": ("Claude (Anthropic)", "https://api.anthropic.com/v1", "claude-opus-5-5"),
     "openrouter": ("OpenRouter", "https://openrouter.ai/api/v1", ""),
     "custom": ("Other OpenAI-compatible API", "", ""),
 }
-# these Claude models can hand a declined request to another model on Anthropic's side
-FALLBACK_MODELS = {"claude-fable-5-1", "claude-opus-5-5", "claude-opus-5", "claude-sonnet-5-5"}
 
 
 @register
@@ -76,35 +73,23 @@ class Llm(Service):
 
     def base(self) -> str:
         url = (self.opt("url") or PROVIDERS[self.opt("provider")][1]).rstrip("/")
-        if self.opt("provider") == "anthropic":
-            return url
         # OLLAMA_URL used to be the server root; the OpenAI API lives under /v1
         return url if url.endswith("/v1") else f"{url}/v1"
 
     def headers(self) -> dict[str, str]:
+        key = self.opt("key")
         return {
             "Content-Type": "application/json",
-            **({"Authorization": f"Bearer {k}"} if (k := self.opt("key")) else {}),
+            **({"Authorization": f"Bearer {key}"} if key else {}),
+            # Anthropic's own endpoints (like /v1/models) want these; its chat/completions takes the Bearer key
+            **(
+                {"x-api-key": key, "anthropic-version": "2023-06-01"}
+                if key and self.opt("provider") == "anthropic"
+                else {}
+            ),
         }
 
-    def claude(self) -> anthropic.Anthropic:
-        return anthropic.Anthropic(
-            api_key=self.opt("key") or None, base_url=self.base(), timeout=self.opt("timeout")
-        )
-
     def ask(self, prompt: str) -> str:
-        if self.opt("provider") == "anthropic":
-            model = self.model()
-            params = {"model": model, "max_tokens": 16000, "messages": [{"role": "user", "content": prompt}]}
-            if model in FALLBACK_MODELS:
-                r = self.claude().beta.messages.create(
-                    **params, betas=["server-side-fallback-2026-07-01"], fallbacks="default"
-                )
-            else:
-                r = self.claude().messages.create(**params)
-            if r.stop_reason == "refusal":
-                return ""
-            return "".join(b.text for b in r.content if b.type == "text")
         if (
             self.opt("provider") == "ollama"
         ):  # its own API can turn thinking off; through /v1 qwen3 thinks for a minute
@@ -135,10 +120,9 @@ class Llm(Service):
         return r["choices"][0]["message"]["content"]
 
     def models(self) -> list[str]:
-        if self.opt("provider") == "anthropic":
-            return [m.id for m in self.claude().models.list()]
+        limit = "?limit=1000" if self.opt("provider") == "anthropic" else ""  # Anthropic pages 20 by default
         return sorted(
-            m["id"] for m in request(f"{self.base()}/models", headers=self.headers(), timeout=10)["data"]
+            m["id"] for m in request(f"{self.base()}/models{limit}", headers=self.headers(), timeout=10)["data"]
         )
 
     def suggestions(self, key: str) -> list[str]:
