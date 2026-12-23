@@ -1,6 +1,5 @@
 """The LLM: fallback when guessit + TMDB find nothing, and typo fixes for searches. Every provider goes through the
-OpenAI-compatible API (Ollama, LM Studio, OpenAI, Claude, OpenRouter, or any URL): the Anthropic SDK cost ~85 MiB
-of RAM."""
+OpenAI-compatible API (Ollama, LM Studio, OpenAI, Claude, Gemini, OpenRouter, or any URL)"""
 
 import json
 import re
@@ -15,6 +14,7 @@ PROVIDERS = {  # name -> (label, API URL, default model)
     "lmstudio": ("LM Studio", "http://localhost:1234/v1", ""),
     "openai": ("ChatGPT (OpenAI)", "https://api.openai.com/v1", ""),
     "anthropic": ("Claude (Anthropic)", "https://api.anthropic.com/v1", "claude-opus-5-5"),
+    "gemini": ("Gemini (Google)", "https://generativelanguage.googleapis.com/v1beta/openai", ""),
     "openrouter": ("OpenRouter", "https://openrouter.ai/api/v1", ""),
     "custom": ("Other OpenAI-compatible API", "", ""),
 }
@@ -44,7 +44,7 @@ class Llm(Service):
             "key",
             "API key",
             "",
-            "Cloud providers (OpenAI, Anthropic, OpenRouter) need one. Ollama doesn't.",
+            "Cloud providers (OpenAI, Anthropic, Google, OpenRouter) need one. Ollama doesn't.",
             env="LLM_KEY",
             secret=True,
         ),
@@ -72,8 +72,8 @@ class Llm(Service):
 
     def base(self) -> str:
         url = (self.opt("url") or PROVIDERS[self.opt("provider")][1]).rstrip("/")
-        # OLLAMA_URL used to be the server root; the OpenAI API lives under /v1
-        return url if url.endswith("/v1") else f"{url}/v1"
+        # OLLAMA_URL used to be the server root; the OpenAI API lives under /v1, or a version of its own (Gemini)
+        return url if re.search(r"/v\d", url) else f"{url}/v1"
 
     def headers(self) -> dict[str, str]:
         key = self.opt("key")
@@ -89,9 +89,7 @@ class Llm(Service):
         }
 
     def ask(self, prompt: str) -> str:
-        if (
-            self.opt("provider") == "ollama"
-        ):  # its own API can turn thinking off; through /v1 qwen3 thinks for a minute
+        if self.opt("provider") == "ollama":  # its own API can turn thinking off; through /v1 qwen3 thinks for a minute
             r = request(
                 f"{self.base().removesuffix('/v1')}/api/chat",
                 {
@@ -121,7 +119,7 @@ class Llm(Service):
     def models(self) -> list[str]:
         limit = "?limit=1000" if self.opt("provider") == "anthropic" else ""  # Anthropic pages 20 by default
         return sorted(
-            m["id"]
+            m["id"].removeprefix("models/")  # Gemini's list has it, its docs and people don't
             for m in request(f"{self.base()}/models{limit}", headers=self.headers(), timeout=10)["data"]
         )
 

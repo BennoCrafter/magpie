@@ -60,6 +60,12 @@ def test_llm_providers(monkeypatch: pytest.MonkeyPatch):
     assert url == "https://openrouter.ai/api/v1/chat/completions" and body["model"] == "some/model"
     assert headers["Authorization"] == "Bearer or"
     assert llm.Llm({"provider": "ollama", "url": "http://box:11434"}).base() == "http://box:11434/v1"
+    gemini = "https://generativelanguage.googleapis.com/v1beta/openai"
+    assert llm.Llm({"provider": "gemini"}).base() == gemini
+    assert llm.Llm({"provider": "custom", "url": f"{gemini}/"}).base() == gemini
+    monkeypatch.setattr(llm, "request", lambda *a, **k: {"data": [{"id": "models/gemini-x"}]})
+    assert llm.Llm({"provider": "gemini", "key": "g"}).models() == ["gemini-x"]
+    monkeypatch.setattr(llm, "request", fake)
     assert llm.Llm({"provider": "anthropic"}).model() == "claude-opus-5-5"
     claude = llm.Llm({"provider": "anthropic", "key": "sk"})
     claude.ask("hi")
