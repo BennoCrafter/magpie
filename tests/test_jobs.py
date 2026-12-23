@@ -19,7 +19,12 @@ class FakeQbit:
         if path.startswith("torrents/delete"):
             self.deleted.append(data["hashes"])
         elif path.startswith("torrents/info"):
-            return [self.torrent]
+            tag = path.partition("?tag=")[2]
+            return [self.torrent] if not tag or tag in self.torrent["tags"].split(", ") else []
+        elif path.startswith("torrents/addTags"):
+            if self.torrent.get("fail"):
+                raise RuntimeError("nope")
+            self.torrent["tags"] = data["tags"].replace(",", ", ")
         elif path.startswith("torrents/files"):
             return self.files
 
@@ -33,6 +38,8 @@ def torrent(hash_: str, job: int) -> dict:
         "dlspeed": 1000,
         "eta": 60,
         "save_path": "/downloads/",
+        "name": "some release",
+        "size": GB,
     }
 
 
@@ -157,3 +164,45 @@ def test_old_jobs_get_posters(monkeypatch: pytest.MonkeyPatch):
     app.jobs.update(jid, match={"kind": "tv", "id": 7, "title": "Severance"})
     app.worker.add_posters()
     assert app.jobs.get(jid)["match"]["poster"] == "/tv7.jpg"
+
+
+def test_import_tagged_by_hand(root: Path, sent: dict, monkeypatch: pytest.MonkeyPatch):
+    """A torrent tagged "magpie" in qBittorrent becomes a job; it links like any other but is never cleaned up."""
+    files = [{"name": "Dexter.Resurrection.S02E01.1080p.mkv", "size": GB, "progress": 1}]
+    downloaded(root, files)
+    qbit = FakeQbit(
+        {**torrent("abc", 0), "tags": "magpie", "name": "Dexter.Resurrection.S02E01.1080p", "state": "pausedUP"},
+        files,
+    )
+    monkeypatch.setattr(plugins.client(), "_api", qbit)
+    app.worker.sync()
+    (j,) = app.jobs.all()
+    assert (j["title"], j["hash"], j["imported"], qbit.torrent["tags"]) == (
+        "Dexter.Resurrection.S02E01.1080p",
+        "abc",
+        1,
+        f"magpie, g{j['id']}",
+    )
+    app.worker.sync()
+    app.worker.sync()
+    assert app.jobs.get(j["id"])["status"] == "linked" and qbit.deleted == []  # stopped seeding, still kept
+
+
+def test_import_picked_from_client(root: Path, monkeypatch: pytest.MonkeyPatch):
+    qbit = FakeQbit({**torrent("abc", 0), "tags": "", "name": "Dexter.Resurrection.S02E01.1080p"}, [])
+    monkeypatch.setattr(plugins.client(), "_api", qbit)
+    app.worker.sync()
+    assert app.jobs.all() == []  # untagged torrents are left alone
+    assert [t.hash for t in plugins.client().untracked()] == ["abc"]
+    jid = app.worker.import_torrent("abc")
+    assert app.jobs.get(jid)["imported"] == 1 and plugins.client().untracked() == []
+    with pytest.raises(ValueError):
+        app.worker.import_torrent("abc")
+
+
+def test_failed_import_is_not_retried(root: Path, monkeypatch: pytest.MonkeyPatch):
+    qbit = FakeQbit({**torrent("abc", 0), "tags": "magpie", "fail": True}, [])
+    monkeypatch.setattr(plugins.client(), "_api", qbit)
+    app.worker.sync()
+    app.worker.sync()
+    assert [j["status"] for j in app.jobs.all()] == ["error"]

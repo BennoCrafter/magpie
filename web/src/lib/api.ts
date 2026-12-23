@@ -182,6 +182,9 @@ export type Settings = {
   plugins: Record<string, PluginConfig>; // "kind.name"
 };
 
+/** A torrent in the download client that magpie doesn't follow, for "Import from <client>". */
+export type ClientTorrent = { hash: string; name: string; size: number | null; progress: number };
+
 export type JobAction = "confirm" | "cancel" | "remove" | "unlink";
 export type FileFix = { name: string; season: number; episodes: number[] };
 
@@ -191,7 +194,7 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
       ? {}
       : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) };
   const r = await fetch(path, init);
-  if (r.status === 401 && path !== "/api/login") setLoginNeeded(true);
+  if (r.status === 401 && path !== "api/login") setLoginNeeded(true);
   const data = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(data.error || r.statusText);
   return data as T;
@@ -200,30 +203,32 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
 const q = encodeURIComponent;
 
 export const api = {
-  login: (username: string, password: string) => call<object>("/api/login", { username, password }),
-  logout: () => call<object>("/api/logout", {}),
-  version: () => call<{ version: string }>("/api/version"),
-  indexers: (refresh = false) => call<Indexer[]>(`/api/indexers${refresh ? "?refresh=1" : ""}`),
-  searchUrl: (query: string) => `/api/search?q=${q(query)}`, // an event stream, see state/search.ts
-  filters: () => call<FilterDef[]>("/api/filters"),
-  plugins: () => call<PluginInfo[]>("/api/plugins"),
-  allIndexers: () => call<Indexer[]>("/api/indexers?all=1"),
+  login: (username: string, password: string) => call<object>("api/login", { username, password }),
+  logout: () => call<object>("api/logout", {}),
+  version: () => call<{ version: string }>("api/version"),
+  indexers: (refresh = false) => call<Indexer[]>(`api/indexers${refresh ? "?refresh=1" : ""}`),
+  searchUrl: (query: string) => `api/search?q=${q(query)}`, // an event stream, see state/search.ts
+  filters: () => call<FilterDef[]>("api/filters"),
+  plugins: () => call<PluginInfo[]>("api/plugins"),
+  allIndexers: () => call<Indexer[]>("api/indexers?all=1"),
   // target: a plugin "kind.name" with its unsaved option values, or an unsaved indexer source
   suggestions: (target: Draft, option: string) =>
-    call<(string | [value: string, label: string])[]>("/api/settings/suggestions", { ...target, option }),
+    call<(string | [value: string, label: string])[]>("api/settings/suggestions", { ...target, option }),
   folders: (downloads: string, library: string) =>
-    call<FolderStatus>(`/api/settings/folders?${new URLSearchParams({ downloads, library })}`),
-  test: (target: Draft) => call<{ text: string }>("/api/settings/test", target),
-  suggest: (query: string) => call<Suggestion>(`/api/suggest?q=${q(query)}`),
-  jobs: () => call<Job[]>("/api/jobs"),
-  addJob: (r: Release) => call<{ id: number }>("/api/jobs", { title: r.title, url: r.url, size: r.size, indexer: r.indexer, categories: r.categories }),
-  openInLibrary: (id: number) => call<{ url: string }>(`/api/jobs/open?id=${id}`),
-  jobAction: (id: number, action: JobAction) => call<object>(`/api/jobs/${id}/${action}`, {}),
-  pickTitle: (id: number, kind: Kind, tmdbId: number) => call<object>(`/api/jobs/${id}/match`, { kind, id: tmdbId }),
-  fixFiles: (id: number, files: FileFix[]) => call<object>(`/api/jobs/${id}/match`, { files }),
-  moveTo: (id: number, target: string) => call<object>(`/api/jobs/${id}/match`, { target }),
-  layout: (values: Record<string, unknown>) => call<LayoutPreview>("/api/settings/layout", { values }),
-  settings: () => call<Settings>("/api/settings"),
-  saveSettings: (s: Partial<Settings>) => call<Settings>("/api/settings", s),
-  testWebhook: (url: string) => call<object>("/api/settings/test-webhook", { url }),
+    call<FolderStatus>(`api/settings/folders?${new URLSearchParams({ downloads, library })}`),
+  test: (target: Draft) => call<{ text: string }>("api/settings/test", target),
+  suggest: (query: string) => call<Suggestion>(`api/suggest?q=${q(query)}`),
+  jobs: () => call<Job[]>("api/jobs"),
+  addJob: (r: Release) => call<{ id: number }>("api/jobs", { title: r.title, url: r.url, size: r.size, indexer: r.indexer, categories: r.categories }),
+  openInLibrary: (id: number) => call<{ url: string }>(`api/jobs/open?id=${id}`),
+  untracked: () => call<ClientTorrent[]>("api/torrents"),
+  importTorrent: (hash: string) => call<{ id: number }>("api/torrents/import", { hash }),
+  jobAction: (id: number, action: JobAction) => call<object>(`api/jobs/${id}/${action}`, {}),
+  pickTitle: (id: number, kind: Kind, tmdbId: number) => call<object>(`api/jobs/${id}/match`, { kind, id: tmdbId }),
+  fixFiles: (id: number, files: FileFix[]) => call<object>(`api/jobs/${id}/match`, { files }),
+  moveTo: (id: number, target: string) => call<object>(`api/jobs/${id}/match`, { target }),
+  layout: (values: Record<string, unknown>) => call<LayoutPreview>("api/settings/layout", { values }),
+  settings: () => call<Settings>("api/settings"),
+  saveSettings: (s: Partial<Settings>) => call<Settings>("api/settings", s),
+  testWebhook: (url: string) => call<object>("api/settings/test-webhook", { url }),
 };

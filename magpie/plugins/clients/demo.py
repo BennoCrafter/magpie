@@ -91,8 +91,19 @@ class Demo(DownloadClient):
                     else 0
                 )
                 eta = int((1 - done) * self.opt("download")) if state == "downloading" else None
-                out.append(Torrent(t["hash"], t["job"], state, done, speed, eta, save_path="", label=state))
+                out.append(
+                    Torrent(
+                        t["hash"], t["job"], state, done, speed, eta, "", state, t["name"], total
+                    )
+                )
         return out
+
+    def untracked(self) -> list[Torrent]:
+        return [t for t in self.torrents() if t.job is None]
+
+    def adopt(self, torrent_hash: str, job_id: int) -> None:
+        with self._lock:
+            self._torrents[torrent_hash]["job"] = job_id
 
     def files(self, torrent_hash: str) -> list[dict]:
         with self._lock:

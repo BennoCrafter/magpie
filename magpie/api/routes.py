@@ -109,9 +109,14 @@ GET = {
     "/api/jobs/open": lambda q: open_in_library(int(q.get("id", 0))),
     "/api/plugins": lambda q: plugins.catalog(),
     "/api/settings/folders": lambda q: library.folders(q.get("downloads", ""), q.get("library", "")),
+    "/api/torrents": lambda q: [
+        {"hash": t.hash, "name": t.name, "size": t.size, "progress": t.progress}
+        for t in plugins.client().untracked()
+    ],
 }
 POST = {
     "/api/jobs": add_job,
+    "/api/torrents/import": lambda body: {"id": app.worker.import_torrent(str(body.get("hash", "")))},
     "/api/settings": lambda body: app.settings.save(body),
     "/api/settings/test-webhook": test_webhook,
     "/api/settings/test": test,

@@ -27,7 +27,7 @@ export function Login() {
     <main class="flex min-h-dvh items-center justify-center px-4">
       <form onSubmit={submit} class="surface w-[min(360px,100%)] rounded-2xl border border-line p-6 shadow-card">
         <div class="mb-6 flex items-center gap-2.5">
-          <img src="/icon.svg" alt="" class="size-11" />
+          <img src="icon.svg" alt="" class="size-11" />
           <h1 class="text-2xl leading-none font-bold tracking-tight">magpie</h1>
         </div>
         <div class="space-y-3">

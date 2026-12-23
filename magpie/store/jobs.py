@@ -16,11 +16,12 @@ CREATE TABLE IF NOT EXISTS jobs (
   linked TEXT,            -- JSON list of library paths this job created
   error TEXT, notified TEXT DEFAULT '[]', stalled_since REAL, cleaned INTEGER DEFAULT 0, created REAL, finished REAL,
   categories TEXT,        -- JSON list: the indexer's categories of the release, for the folder rules
-  target TEXT             -- the library folder it goes to (shows, movies, a rule's)
+  target TEXT,            -- the library folder it goes to (shows, movies, a rule's)
+  imported INTEGER DEFAULT 0  -- added in the client by hand, not by magpie: never cleaned up
 );
 """
 # columns added since the first release; databases made before get them on start
-ADDED = ("categories TEXT", "target TEXT")
+ADDED = ("categories TEXT", "target TEXT", "imported INTEGER DEFAULT 0")
 
 
 class JobStore:

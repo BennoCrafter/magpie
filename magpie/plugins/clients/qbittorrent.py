@@ -85,23 +85,13 @@ class QBittorrent(DownloadClient):
             raise RuntimeError("qBittorrent rejected the torrent (already added?)")
 
     def torrents(self) -> list[Torrent]:
-        return [
-            Torrent(
-                hash=t["hash"],
-                job=job_id(t["tags"]),
-                state="done"
-                if t["state"] in DONE
-                else "stopped"
-                if t["state"] in STOPPED
-                else STATES.get(t["state"], "downloading"),
-                progress=t["progress"],
-                speed=t["dlspeed"],
-                eta=t["eta"],
-                save_path=t["save_path"],
-                label=t["state"],
-            )
-            for t in self._api(f"torrents/info?tag={self.opt('tag')}")
-        ]
+        return [torrent(t) for t in self._api(f"torrents/info?tag={self.opt('tag')}")]
+
+    def untracked(self) -> list[Torrent]:
+        return [t for t in map(torrent, self._api("torrents/info")) if t.job is None]
+
+    def adopt(self, torrent_hash: str, job_id: int) -> None:
+        self._api("torrents/addTags", {"hashes": torrent_hash, "tags": f"{self.opt('tag')},g{job_id}"})
 
     def files(self, torrent_hash: str) -> list[dict]:
         return self._api(f"torrents/files?hash={torrent_hash}")
@@ -119,6 +109,25 @@ class QBittorrent(DownloadClient):
     def local_dir(self, save_path: str) -> Path:
         root = self.opt("downloads")
         return Path(save_path).relative_to(root) if save_path.startswith(root) else Path()
+
+
+def torrent(t: dict) -> Torrent:
+    return Torrent(
+        hash=t["hash"],
+        job=job_id(t["tags"]),
+        state="done"
+        if t["state"] in DONE
+        else "stopped"
+        if t["state"] in STOPPED
+        else STATES.get(t["state"], "downloading"),
+        progress=t["progress"],
+        speed=t["dlspeed"],
+        eta=t["eta"],
+        save_path=t["save_path"],
+        label=t["state"],
+        name=t["name"],
+        size=t.get("size"),
+    )
 
 
 def job_id(tags: str) -> int | None:

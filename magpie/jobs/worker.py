@@ -54,6 +54,34 @@ class Worker:
         self._wake.set()
         return job_id
 
+    def adopt(self, t: Torrent) -> int:
+        """Follow a torrent added in the download client by hand, like one magpie added."""
+        # any job but a cancelled one: an import that failed stays as an error instead of failing again every sync
+        if self.jobs.all("hash=? AND status != 'cancelled'", t.hash):
+            raise ValueError("magpie already follows this torrent")
+        job_id = self.jobs.add(
+            title=t.name,
+            url="",
+            size=t.size,
+            hash=t.hash,
+            categories="[]",
+            status="downloading",
+            created=time.time(),
+            imported=1,
+        )
+        try:
+            plugins.client().adopt(t.hash, job_id)
+        except Exception as e:
+            self.jobs.update(job_id, status="error", error=f"{plugins.client().label}: {e}")
+        self._wake.set()
+        return job_id
+
+    def import_torrent(self, torrent_hash: str) -> int:
+        t = next((t for t in plugins.client().untracked() if t.hash == torrent_hash), None)
+        if not t:
+            raise ValueError(f"that torrent is gone from {plugins.client().label}, or magpie already follows it")
+        return self.adopt(t)
+
     @staticmethod
     def target(j: dict, m: dict) -> str:
         """The library folder a job goes to: picked in the review, else by the folder rules."""
@@ -304,6 +332,7 @@ class Worker:
             j["status"] == "linked"
             and t.state == "stopped"
             and not j["cleaned"]
+            and not j["imported"]
             and self.settings.get()["cleanup"]
         ):
             client.delete(t.hash)
@@ -323,7 +352,14 @@ class Worker:
     def sync(self) -> None:
         self.add_posters()
         client = plugins.client()
-        by_job = {t.job: t for t in client.torrents()}
+        torrents = client.torrents()
+        for t in torrents:
+            if t.job is None:  # tagged for magpie by hand in the client
+                try:
+                    self.adopt(t)
+                except ValueError:
+                    pass  # adopted already; the client hasn't shown the new tag yet
+        by_job = {t.job: t for t in torrents}
         for j in self.jobs.all(f"cleaned=0 AND status IN {TRACKED}"):
             t = by_job.get(j["id"])
             if t:

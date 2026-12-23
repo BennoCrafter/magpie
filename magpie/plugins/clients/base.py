@@ -15,7 +15,15 @@ class DownloadClient(Plugin):
         raise NotImplementedError
 
     def torrents(self) -> list[Torrent]:
-        """Only the torrents magpie added."""
+        """Only the torrents with magpie's tag; job is None for one tagged by hand, not yet imported."""
+        raise NotImplementedError
+
+    def untracked(self) -> list[Torrent]:
+        """Every torrent in the client that belongs to no job, for "Import from <client>"."""
+        raise NotImplementedError
+
+    def adopt(self, torrent_hash: str, job_id: int) -> None:
+        """Tie a torrent magpie didn't add to a job, like add() does for its own."""
         raise NotImplementedError
 
     def files(self, torrent_hash: str) -> list[dict]:

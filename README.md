@@ -44,6 +44,8 @@ end into `dev/media/library`. Put `TMDB_KEY` and `PROWLARR_KEY` in `.env`, plus 
   Whether it links on its own depends on the policy in Settings; anything unsure waits in the job list.
 - **Cleanup:** qBittorrent stops seeding at its share limit; magpie then deletes the torrent and its download.
   Library files are hardlinks, so they stay. Deleting a job never touches the library.
+- **Import:** a torrent added in qBittorrent by hand becomes a job when you tag it `magpie` there, or pick it under
+  "Import from qBittorrent" below the downloads. It is named and linked like the others, but never cleaned up.
 - Downloads and library must sit under one mount (`/media/downloads`, `/media/library`), or hardlinks fail.
 
 **Release:** publish a GitHub Release `vX.Y.Z`; the workflow tests, then pushes `ghcr.io/bennocrafter/magpie` (`X.Y.Z`,
@@ -54,3 +56,15 @@ then open port 8014. Service URLs default to Prowlarr, qBittorrent, Jellyfin and
 `PROWLARR_URL` etc. in `.env` otherwise. The variables are only defaults: everything can be changed in Settings →
 Advanced, where saved values win. Data goes to `./data`, downloads and library to `./media` (or set `DATA`).
 `docker compose pull && docker compose up -d` updates to the newest release.
+
+**Under a subpath:** magpie uses relative URLs, so a reverse proxy can serve it at e.g. `/magpie/`. The proxy must
+strip the prefix, and set Settings → Discord → "Link to this site" to `https://example.com/magpie`. Caddy:
+
+```
+redir /magpie /magpie/
+handle_path /magpie/* {
+	reverse_proxy localhost:8014
+}
+```
+
+nginx: `location /magpie/ { proxy_pass http://localhost:8014/; }` (the trailing slash strips the prefix).

@@ -17,8 +17,8 @@ export function Header(props: {
   });
   return (
     <div class="flex items-center gap-3">
-      <a href="/" class="flex items-center gap-2.5 text-fg no-underline">
-        <img src="/icon.svg" alt="" class="size-8" />
+      <a href="./" class="flex items-center gap-2.5 text-fg no-underline">
+        <img src="icon.svg" alt="" class="size-8" />
         <span class="text-[22px] leading-none font-bold tracking-tight">magpie</span>
       </a>
       <Show when={version()}>

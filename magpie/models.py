@@ -90,3 +90,5 @@ class Torrent:
     eta: int | None
     save_path: str
     label: str = ""  # the client's own name for the state, for messages
+    name: str = ""
+    size: int | None = None
