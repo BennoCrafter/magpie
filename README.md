@@ -30,8 +30,8 @@ end into `dev/media/library`. Put `TMDB_KEY` and `PROWLARR_KEY` in `.env`, plus 
 
 - **Search:** runs on the server (`magpie/plugins/search.py`) and streams to the browser as server-sent events. Every indexer is asked on
   its own, so fast ones show results right away; "s9" goes out as "S09", the form indexers match. A second query with
-  typos fixed runs alongside: TMDB first, then a fuzzy match against TMDB's top-rated, popular and trending titles
-  and your library (kept a day in `data/titles.json`), then the LLM. Indexers with other title languages (Settings, from
+  typos fixed runs alongside: TMDB first, then a fuzzy match against TMDB's 8,000 most voted and popular titles
+  and your library (kept a day in `data/titles.json`), then the LLM; it is also asked when nothing turns up within 4 s. Indexers with other title languages (Settings, from
   Prowlarr's language by default) also get TMDB's title in those ("Die Verurteilten"), and Best match counts the title
   in any of them. Results are recognized, scored and cached on the server; the browser
   only filters and sorts.

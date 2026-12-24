@@ -45,16 +45,25 @@ class Tmdb(Service):
         return "TMDB answered: the key works"
 
 
-def get(path: str, key: str | None = None, **params: object) -> Any:
+def fetch(path: str, key: str | None = None, **params: object) -> Any:
+    """Straight from TMDB, not kept in memory."""
+    return request(_url(path, key, params), timeout=15)
+
+
+def _url(path: str, key: str | None, params: dict) -> str:
     tmdb = plugins.get("service", "tmdb")
     if not (key := key or tmdb.opt("key")):
         raise RuntimeError("no TMDB API key: Settings → Connections → TMDB")
-    url = f"https://api.themoviedb.org/3/{path}?" + urllib.parse.urlencode({"api_key": key, **params})
+    return f"https://api.themoviedb.org/3/{path}?" + urllib.parse.urlencode({"api_key": key, **params})
+
+
+def get(path: str, key: str | None = None, **params: object) -> Any:
+    url = _url(path, key, params)
     hit = _cache.get(url)
     if hit and hit[0] > time.time():
         return hit[1]
     data = request(url, timeout=15)
-    _cache[url] = (time.time() + tmdb.opt("cache_minutes") * 60, data)
+    _cache[url] = (time.time() + plugins.get("service", "tmdb").opt("cache_minutes") * 60, data)
     return data
 
 

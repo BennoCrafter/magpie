@@ -7,15 +7,16 @@ import re
 import threading
 import time
 from collections.abc import Callable, Hashable
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from typing import Any
 
 from magpie import app, plugins
 from magpie.models import Query, Release
-from magpie.naming.query import clean_query
+from magpie.naming.query import ask_llm, clean_query
+from magpie.naming.text import norm
 from magpie.plugins.core import Option, register
 from magpie.plugins.indexers.base import default_languages
-from magpie.plugins.services import tmdb
+from magpie.plugins.services import llm, tmdb
 from magpie.plugins.services.base import Service
 
 
@@ -50,6 +51,8 @@ class Search(Service):
         ),
     )
 
+
+NOTHING_YET = 4  # seconds without any result before the LLM is asked for another spelling
 
 _cache, _cache_lock = {}, threading.Lock()
 
@@ -107,8 +110,14 @@ def indexers(include_off: bool = False) -> list[dict]:
     return found if include_off else [ix for ix in found if not ix.get("off")]
 
 
-def suggest(text: str, step: Callable[[str], None] = lambda by: None) -> dict:
-    return cached(("suggest", text.lower()), lambda: clean_query(text, step), setting("cache_minutes") * 60)
+def suggest(text: str, step: Callable[[str], None] = lambda by: None, fresh: bool = False) -> dict:
+    key = ("suggest", text.lower())
+    if fresh:
+        _cache.pop(key, None)
+    s = cached(key, lambda: clean_query(text, step), setting("cache_minutes") * 60)
+    if s["llm"] and s["llm"]["error"]:
+        _cache.pop(key, None)  # ask again next time
+    return s
 
 
 def releases(query: str, ix: dict) -> list[Release]:
@@ -126,10 +135,11 @@ def releases(query: str, ix: dict) -> list[Release]:
     return [dataclasses.replace(r, meta=dict(r.meta), via=ix["id"]) for r in found]
 
 
-def run(text: str, emit: Callable[[str, Any], None]) -> None:
+def run(text: str, emit: Callable[[str, Any], None], fresh: bool = False) -> None:
     """Events: start {wanted}, indexers [..], status {id, count, error, pending}, rows [release], scores {key: [score,
     fits]} (after the fixed spelling changed the ranking), checking {by} (who checks the spelling now, "" once done),
-    fixed {query, title, by} (also searched), log {at, text, kind}, done {}."""
+    llm {text, error} (what it answered, if asked), fixed {query, title, by} (also searched), log {at, text, kind},
+    done {}. fresh: check the spelling anew instead of reusing the last answer."""
     query = Query.parse(text.strip())
     if not query.text:
         raise ValueError("empty search")
@@ -148,6 +158,7 @@ def run(text: str, emit: Callable[[str, Any], None]) -> None:
         r.score = round(max(sum(s.score(r, q) for s in scorers) for q in rank), 3)
         r.fits = not want or want.covers(r.meta.get("seasons") or [], r.meta.get("episodes") or [])
 
+    asked: list[Future] = []
     sent: dict[str, set[str]] = {}  # indexer id -> queries already asked
 
     def ask(q: str, ix: dict) -> None:
@@ -155,7 +166,7 @@ def run(text: str, emit: Callable[[str, Any], None]) -> None:
             if q.lower() in sent.setdefault(ix["id"], set()):
                 return
             sent[ix["id"]].add(q.lower())
-        pool.submit(fetch, q, ix)
+        asked.append(pool.submit(fetch, q, ix))
 
     def fetch(q: str, ix: dict) -> None:
         st = status[ix["id"]]
@@ -187,6 +198,24 @@ def run(text: str, emit: Callable[[str, Any], None]) -> None:
             st["pending"] -= 1
             emit("status", {"id": ix["id"], **st})
 
+    def respell(q: str, best: dict | None, by: str) -> None:
+        """Search the fixed spelling too, and rank by it."""
+        log(f"Fixed the spelling ({by}): also searching “{q}”")
+        # with the episode asked for, as the search ran with it: "Brooklyn Nine-Nine S01E02"
+        title = f"{best['title']} {want.tag if want else ''}".strip() if best else q
+        emit("fixed", {"query": q, "title": title, "by": by})
+        with lock:
+            rank[0] = Query.parse(q)
+            for r in rows.values():
+                score(r)
+            emit("scores", {k: [r.score, r.fits] for k, r in rows.items()})
+        for ix in ixs:
+            ask(q, ix)
+
+    def llm_answered(answer: dict) -> None:
+        emit("llm", answer)
+        log(f"The LLM answered: {answer['text']}", "error" if answer["error"] else "info")
+
     emit("start", {"wanted": want.label if want else ""})
     log(f"Searching for “{query.text}”")
     every = indexers()
@@ -204,13 +233,15 @@ def run(text: str, emit: Callable[[str, Any], None]) -> None:
         # titles in other languages need the TMDB title too
         other = any(lang != "en" for ix in ixs for lang in ix["languages"])
         # a typo finds nothing on the indexers, so also send the cleaned-up query
+        s = {"query": "", "matches": [], "llm": None}
         if setting("fix_spelling") or other:
             try:
-                s = suggest(query.text, lambda by: emit("checking", {"by": by}))
+                s = suggest(query.text, lambda by: emit("checking", {"by": by}), fresh)
             except Exception as e:
-                s = {"query": "", "matches": []}
                 log(f"Couldn't check the spelling: {e}", "error")
             emit("checking", {"by": ""})
+            if s["llm"]:
+                llm_answered(s["llm"])
             best = next((m for m in s["matches"] if m["id"]), None)
             if best:
                 log(f"Guessed the title: {best['title']}" + (f" ({best['year']})" if best["year"] else ""))
@@ -218,26 +249,14 @@ def run(text: str, emit: Callable[[str, Any], None]) -> None:
                 pass
             elif not s["query"] or s["query"].lower() == query.padded.lower():
                 log("Spelling looks right, no second search")
-            else:
-                log(f"Fixed the spelling ({s.get('by') or 'TMDB'}): also searching “{s['query']}”")
-                emit(
-                    "fixed",
-                    {
-                        "query": s["query"],
-                        # with the episode asked for, as the search ran with it: "Brooklyn Nine-Nine S01E02"
-                        "title": f"{best['title']} {want.tag if want else ''}".strip()
-                        if best
-                        else s["query"],
-                        "by": s.get("by") or "TMDB",
-                    },
-                )
-                with lock:
-                    rank[0] = Query.parse(s["query"])
-                    for r in rows.values():
-                        score(r)
-                    emit("scores", {k: [r.score, r.fits] for k, r in rows.items()})
+            elif norm(s["query"]) == norm(
+                query.padded
+            ):  # "Dexter: Resurrection": trackers often drop the colon
+                log(f"Also searching without punctuation: “{s['query']}”")
                 for ix in ixs:
                     ask(s["query"], ix)
+            else:
+                respell(s["query"], best, s.get("by") or "TMDB")
             if best and other:
                 try:
                     titles = tmdb.titles(best["kind"], best["id"])
@@ -261,6 +280,19 @@ def run(text: str, emit: Callable[[str, Any], None]) -> None:
                     for r in rows.values():
                         score(r)
                     emit("scores", {k: [r.score, r.fits] for k, r in rows.items()})
+        # still nothing: the spelling looked fine or was fixed wrong. The LLM is asked without waiting for slow indexers
+        if setting("fix_spelling") and llm.on() and not s["llm"]:
+            wait(asked, timeout=NOTHING_YET)
+            if not rows:
+                emit("checking", {"by": "LLM"})
+                guessed, answer = ask_llm(query.title)
+                emit("checking", {"by": ""})
+                if answer:
+                    llm_answered(answer)
+                if guessed:
+                    q = f"{norm(guessed[0]['title'])} {want.tag if want else ''}".strip()
+                    if q.lower() not in {x for qs in sent.values() for x in qs}:
+                        respell(q, guessed[0], "LLM")
     hidden = sum(not r.fits for r in rows.values())
     log(f"Done: {len(rows)} releases" + (f", {hidden} from other seasons hidden" if hidden else ""), "ok")
     emit("done", {})

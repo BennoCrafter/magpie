@@ -24,7 +24,7 @@ export const api = {
   logout: () => call<object>("api/logout", {}),
   version: () => call<{ version: string }>("api/version"),
   indexers: (refresh = false) => call<Indexer[]>(`api/indexers${refresh ? "?refresh=1" : ""}`),
-  searchUrl: (query: string) => `api/search?q=${q(query)}`, // an event stream, see state/search.ts
+  searchUrl: (query: string, fresh = false) => `api/search?q=${q(query)}${fresh ? "&fresh=1" : ""}`, // an event stream, see state/search.ts
   filters: () => call<FilterDef[]>("api/filters"),
   plugins: () => call<PluginInfo[]>("api/plugins"),
   allIndexers: () => call<Indexer[]>("api/indexers?all=1"),

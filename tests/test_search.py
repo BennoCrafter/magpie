@@ -1,9 +1,16 @@
 """Recognizers, scorers and the season fit; the browser only filters and sorts what these produce."""
 
+import threading
+
+import pytest
+
 from magpie import plugins
 from magpie.models import Query, Release, Wanted
 from magpie.naming.identify import release_info
 from magpie.naming.text import text_score
+from magpie.plugins import search
+from magpie.plugins.indexers.prowlarr import Prowlarr
+from magpie.plugins.services import llm
 
 
 def recognize(title: str) -> dict:
@@ -116,3 +123,54 @@ def test_season_scope():
 def test_filter_definition():
     lang = plugins.get("filter", "language").definition()
     assert lang["field"] == "audio" and lang["always"] == ["MULTI"] and ("DE", "DE") in lang["choices"]
+
+
+@pytest.fixture
+def two_indexers(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    """One indexer that only knows "Breaking Bad", and one that hangs until the event is set."""
+    answer = threading.Event()
+
+    def find(self, query, indexer_id):
+        if indexer_id == 2:
+            answer.wait(5)
+        return [Release("Breaking.Bad.S01.1080p", "magnet:?b", seeders=5)] if query == "breaking bad" else []
+
+    monkeypatch.setattr(
+        Prowlarr, "indexers", lambda self: [{"id": 1, "name": "A"}, {"id": 2, "name": "Slow"}]
+    )
+    monkeypatch.setattr(Prowlarr, "search", find)
+    monkeypatch.setattr(search, "NOTHING_YET", 0.1)
+    return answer
+
+
+def test_llm_does_not_wait_for_a_slow_indexer(monkeypatch: pytest.MonkeyPatch, two_indexers: threading.Event):
+    wrong = {"query": "brain dead", "matches": [], "by": "fuzzy match", "llm": None}
+    monkeypatch.setattr(search, "clean_query", lambda text, step: wrong)
+
+    def guess(text, prompt=None, said=None):
+        assert not two_indexers.is_set()
+        said({"text": "Breaking Bad", "error": False})
+        return {"title": "Breaking Bad"}
+
+    monkeypatch.setattr(llm, "guess", guess)
+    events = []
+
+    def emit(event, data):
+        events.append((event, data))
+        if event == "rows" and data:
+            two_indexers.set()  # the results are there before the slow one answers
+
+    search.run("brakin bda", emit)
+    assert [d["by"] for e, d in events if e == "fixed"] == ["fuzzy match", "LLM"]
+    assert ("llm", {"text": "Breaking Bad", "error": False}) in events
+    assert [r["title"] for e, d in events if e == "rows" for r in d][0] == "Breaking.Bad.S01.1080p"
+
+
+def test_punctuation_is_no_typo(monkeypatch: pytest.MonkeyPatch, two_indexers: threading.Event):
+    two_indexers.set()
+    clean = {"query": "breaking bad", "matches": [], "by": "", "llm": None}
+    monkeypatch.setattr(search, "clean_query", lambda text, step: clean)
+    events = []
+    search.run("Breaking: Bad", lambda e, d: events.append((e, d)))
+    assert not [d for e, d in events if e == "fixed"]
+    assert [d for e, d in events if e == "rows" and d]  # still searched without the colon

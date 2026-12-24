@@ -2,8 +2,9 @@
 import { createEffect, createSignal, For, Show } from "solid-js";
 import { GifState, WAITING } from "./GifState";
 import { ResultRow } from "./ResultRow";
+import { Button } from "../ui/Button";
 import { Icon } from "../ui/Icon";
-import { checking, fixed, query, results, searching, visible } from "../../state/search";
+import { checking, fixed, indexers, llmSaid, query, results, runSearch, searching, status, visible } from "../../state/search";
 
 /** Long searches (slow trackers) get the GIF; short ones only ever see the skeleton. */
 const SLOW_MS = 3000;
@@ -44,7 +45,7 @@ export function Results() {
       </Show>
       <Show when={searching() && !results().length}>
         <Show when={slow()} fallback={<Skeleton />}>
-          <GifState title="Still searching…" lines={WAITING} />
+          <GifState title={waitingFor() ? `Nothing yet, still waiting for ${waitingFor()}…` : "Still searching…"} lines={WAITING} />
         </Show>
       </Show>
       <Show when={visible().length}>
@@ -61,10 +62,31 @@ export function Results() {
             {fixed() ? `Not under “${fixed()?.title}” either. ` : ""}Try fewer words, the show's full name, or check the
             spelling. Settings → Connections shows which indexers are on.
           </p>
+          <Show keyed when={llmSaid()}>
+            {(said) => (
+              <p class="mt-4 flex max-w-sm gap-1.5 text-left text-sm text-muted">
+                <Icon name="sparkle" class="mt-0.5 size-3.5 shrink-0 text-primary" />
+                <span class="min-w-0 [overflow-wrap:anywhere]">
+                  {said.error ? "The LLM gave no usable answer: " : "The LLM answered: "}
+                  <span class={said.error ? "text-danger" : "font-semibold text-fg"}>{said.text}</span>
+                  {!said.error && fixed()?.by !== "LLM" ? " (not used)" : ""}
+                </span>
+              </p>
+            )}
+          </Show>
+          <Button size="sm" class="mt-4" onClick={() => runSearch(query(), true)}>
+            <Icon name="refresh" class="size-3.5" /> Try again
+          </Button>
         </GifState>
       </Show>
     </>
   );
+}
+
+/** The last slow indexers by name, once at least one other has answered. */
+function waitingFor() {
+  const out = indexers().filter((ix) => status[ix.id]?.pending);
+  return out.length && out.length <= 2 && out.length < indexers().length ? out.map((ix) => ix.name).join(" and ") : "";
 }
 
 function Skeleton() {

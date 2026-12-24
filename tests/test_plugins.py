@@ -1,9 +1,12 @@
 """Plugins that talk to other services, with the network replaced."""
 
+import urllib.error
+
 import pytest
 
 from magpie import plugins
 from magpie.models import Query, Release
+from magpie.plugins import search
 from magpie.plugins.indexers import torznab
 from magpie.plugins.mediaservers import jellyfin
 from magpie.plugins.services import llm
@@ -45,13 +48,26 @@ def test_source_quality():
     assert points["BluRay"] > points["WEBRip"] > 0 > points["CAM"]
 
 
-def test_llm_providers(monkeypatch: pytest.MonkeyPatch):
+def test_llm_providers(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture):
     sent = []
 
     def fake(url, data=None, headers=None, timeout=None):
         sent.append((url, data, headers))
         return {"choices": [{"message": {"content": 'Sure! {"title": "Severance"}'}}]}
 
+    monkeypatch.setattr(llm, "request", fake)
+    p = llm.Llm({"provider": "ollama"})
+    monkeypatch.setattr(plugins, "get", lambda kind, name: p)
+
+    def ollama(url, data, headers=None, timeout=None):
+        sent.append(data)
+        return {"message": {"content": '{"search": "severence"}'}}
+
+    monkeypatch.setattr(llm, "request", ollama)
+    assert (
+        real_guess("severence", llm.SPELL) is None and "no title for 'severence'" in capsys.readouterr().out
+    )
+    assert sent.pop()["format"]["required"] == ["title"]  # Ollama has to answer with a title
     monkeypatch.setattr(llm, "request", fake)
     p = llm.Llm({"provider": "openrouter", "key": "or", "model": "some/model"})
     monkeypatch.setattr(plugins, "get", lambda kind, name: p)
@@ -68,8 +84,9 @@ def test_llm_providers(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(llm, "request", fake)
     assert llm.Llm({"provider": "anthropic"}).model() == "claude-opus-5-5"
     claude = llm.Llm({"provider": "anthropic", "key": "sk"})
-    claude.ask("hi")
-    url, _, headers = sent[-1]
+    claude.ask("hi", llm.SCHEMAS[llm.SPELL])
+    url, body, headers = sent[-1]
+    assert body["response_format"]["type"] == "json_schema"  # the only kind Claude takes
     assert url == "https://api.anthropic.com/v1/chat/completions" and headers["x-api-key"] == "sk"
 
 
@@ -118,3 +135,38 @@ def test_jellyfin_runs_the_chosen_tasks(monkeypatch: pytest.MonkeyPatch):
     assert ran == ["http://jf/ScheduledTasks/Running/b", "http://jf/ScheduledTasks/Running/c"]
     changes = [d["Updates"][0]["UpdateType"] for u, d in sent if u.endswith("/Library/Media/Updated")]
     assert changes == ["Deleted", "Created", "Created"]
+
+
+def test_llm_without_schemas_and_what_it_said(monkeypatch: pytest.MonkeyPatch):
+    said, p = [], llm.Llm({"provider": "custom", "url": "http://box/v1"})
+    monkeypatch.setattr(plugins, "get", lambda kind, name: p)
+
+    def old_server(url, data, headers=None, timeout=None):
+        if "response_format" in data:
+            raise urllib.error.HTTPError(url, 400, "Bad Request", None, None)
+        return {"choices": [{"message": {"content": '{"title": "Severance"}'}}]}
+
+    monkeypatch.setattr(llm, "request", old_server)
+    assert real_guess("severence", llm.SPELL, said.append) == {"title": "Severance"}
+
+    def down(url, data, headers=None, timeout=None):
+        raise TimeoutError("timed out")
+
+    monkeypatch.setattr(llm, "request", down)
+    assert real_guess("severence", llm.SPELL, said.append) is None
+    assert said == [{"text": "Severance", "error": False}, {"text": "timed out", "error": True}]
+
+
+def test_suggest_asks_again(monkeypatch: pytest.MonkeyPatch):
+    answers = [
+        {"text": "timed out", "error": True},
+        {"text": "A", "error": False},
+        {"text": "B", "error": False},
+    ]
+    monkeypatch.setattr(
+        search,
+        "clean_query",
+        lambda text, step: {"query": "", "matches": [], "by": "", "llm": answers.pop(0)},
+    )
+    asked = [search.suggest("x", fresh=fresh)["llm"]["text"] for fresh in (False, False, False, True)]
+    assert asked == ["timed out", "A", "A", "B"]  # a failure isn't kept, "Try again" asks anew

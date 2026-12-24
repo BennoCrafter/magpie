@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from conftest import GB
 
 from magpie import app
@@ -84,24 +85,25 @@ def test_spelling_fix(monkeypatch):
         "Rick and Morty": [title("tv", 60625, "Rick and Morty", 2013, 90)],
     }
     monkeypatch.setattr(tmdb, "search", lambda kind, q, year=None: [dict(r) for r in found.get(q, [])])
-    monkeypatch.setattr(llm, "guess", lambda text, prompt=None: {"title": "Rick and Morty"})
+    monkeypatch.setattr(llm, "guess", lambda text, prompt=None, said=None: {"title": "Rick and Morty"})
     steps = []
     s = clean_query("ri and morte s9", steps.append)
     assert (s["query"], s["by"], s["matches"][0]["id"]) == ("rick and morty S09", "LLM", 60625)
     assert steps == ["TMDB", "LLM"]  # the search shows who is asked right now
     asked = []
-    monkeypatch.setattr(llm, "guess", lambda text, prompt=None: asked.append(text))
+    monkeypatch.setattr(llm, "guess", lambda text, prompt=None, said=None: asked.append(text))
     assert clean_query("Rick and Morty s9") == {
         "query": "rick and morty S09",
         "matches": found["Rick and Morty"],
         "by": "",
+        "llm": None,
     }
     assert asked == []  # a sure TMDB match needs no LLM
-    monkeypatch.setattr(llm, "guess", lambda text, prompt=None: {"title": "The Mandalorian"})
+    monkeypatch.setattr(llm, "guess", lambda text, prompt=None, said=None: {"title": "The Mandalorian"})
     assert clean_query("zzqxw blorptastic")["by"] == ""  # a guess unlike the search is ignored
     # TMDB already had it first, but the LLM was asked, so the LLM is named
     found["brooklyn 99"] = found["Brooklyn Nine-Nine"] = [title("tv", 48891, "Brooklyn Nine-Nine", 2013, 80)]
-    monkeypatch.setattr(llm, "guess", lambda text, prompt=None: {"title": "Brooklyn Nine-Nine"})
+    monkeypatch.setattr(llm, "guess", lambda text, prompt=None, said=None: {"title": "Brooklyn Nine-Nine"})
     s = clean_query("brooklyn 99 s8 e5")
     assert (s["query"], s["by"]) == ("brooklyn nine nine S08E05", "LLM")
 
@@ -129,7 +131,58 @@ def test_fuzzy_title_match(monkeypatch):
         lambda kind, q, year=None: [title("movie", 1, "Hasta la Morte", 2024, 1)] if q == "morte" else [],
     )
     asked = []
-    monkeypatch.setattr(llm, "guess", lambda text, prompt=None: asked.append(text))
+    monkeypatch.setattr(llm, "guess", lambda text, prompt=None, said=None: asked.append(text))
     s = clean_query("ri and morte s9")
     assert (s["query"], s["by"], s["matches"][0]["id"]) == ("rick and morty S09", "fuzzy match", 60625)
     assert asked == []
+
+
+def test_best_match():
+    from conftest import title
+
+    from magpie.naming.fuzzy import best_match
+
+    names = [
+        "Wizards Beyond Waverly Place", "One Piece", "Black Clover: Sword of the Wizard King", "Breaking Bad", "Tenet",
+        "The Furious", "Spider-Man", "The Lord of the Rings", "The Lord of the Rings: The Two Towers", "Goat",
+        "How I Met Your Mother", "Seven Seconds", "John Wick", "John Wick: Chapter 2",
+    ]  # fmt: skip
+    pool = [title("tv", i, n, 2000, 10) for i, n in enumerate(names)]
+    for typed, want in {
+        "ona piace": "One Piece",
+        "brakin bda": "Breaking Bad",
+        "spiderman": "Spider-Man",
+        "lotr": "The Lord of the Rings",
+        "how i met yo mo": "How I Met Your Mother",
+        "jhon wik": "John Wick",
+        "sevrence sesaon": None,  # nothing close: the LLM's turn
+        "tenet 2": None,
+        "fast furious": None,
+        "zzqxw blorp": None,
+        "": None,
+    }.items():
+        assert (best_match(typed, pool) or {}).get("title") == want, typed
+
+
+def test_known_titles_list(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    import json
+
+    from magpie.naming import query
+    from magpie.plugins.services import tmdb
+
+    def fetch(path, page, **params):
+        r = {"id": page, "name": path, "vote_count": 5, "media_type": "person" if page == 1 else "tv"}
+        return {"results": [r if path.startswith("trending") else {**r, "media_type": None}]}
+
+    monkeypatch.setattr(tmdb, "fetch", fetch)
+    monkeypatch.setattr(
+        query, "POOL", (("discover/movie", 1, {}), ("tv/popular", 1, {}), ("trending/all", 2, {}))
+    )
+    query._refreshing.acquire()
+    query._refresh(tmp_path / "titles.json")
+    saved = json.loads((tmp_path / "titles.json").read_text())["titles"]
+    assert [(t["kind"], t["title"]) for t in saved] == [
+        ("movie", "discover/movie"),
+        ("tv", "tv/popular"),
+        ("tv", "trending/all"),
+    ]

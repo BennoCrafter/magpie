@@ -9,18 +9,19 @@ from pathlib import Path
 
 from magpie import app
 from magpie.models import Query
+from magpie.naming.fuzzy import best_match
 from magpie.naming.plan import roots
-from magpie.naming.text import norm, similar, text_score
+from magpie.naming.text import norm, similar
 from magpie.plugins.services import llm, tmdb
 from magpie.plugins.services.library import lib
 
-# TMDB lists the fuzzy match picks from: (path, pages of 20)
+# TMDB lists the fuzzy match picks from: (path, pages of 20, parameters)
 POOL = (
-    ("tv/top_rated", 25),
-    ("movie/top_rated", 25),
-    ("tv/popular", 10),
-    ("movie/popular", 10),
-    ("trending/all/week", 5),
+    ("discover/movie", 250, {"sort_by": "vote_count.desc"}),
+    ("discover/tv", 150, {"sort_by": "vote_count.desc"}),
+    ("tv/popular", 10, {}),
+    ("movie/popular", 10, {}),
+    ("trending/all/week", 5, {}),
 )
 POOL_DAYS = 1
 _refreshing = threading.Lock()
@@ -30,36 +31,56 @@ GUESS_LIKE = 0.5  # the LLM's title must be at least this close to the search
 
 
 def clean_query(text: str, step: Callable[[str], None] = lambda by: None) -> dict:
-    """("dexter resurection s2", ...) -> {"query": "Dexter Resurrection S02", "matches": [...], "by": "TMDB"}.
+    """("dexter resurection s2", ...) -> {"query": "Dexter Resurrection S02", "matches": [...], "by": "TMDB", "llm": None}.
     TMDB has no typo tolerance, so when it finds nothing like the search ("ri and morte" -> "Hasta la Morte"), the
-    search is matched word by word against titles magpie knows (prefixes and one typo allowed: "Rick and Morty"),
-    and only then asked to the LLM. by: who fixed the spelling, "" when nothing changed. step: told who is asked now."""
+    search is compared with the titles magpie knows ("Rick and Morty"),
+    and only then asked to the LLM. by: who fixed the spelling, "" when nothing changed. llm: what it
+    answered, {text, error}, None when it wasn't asked. step: told who is asked now."""
     q = Query.parse(text)
     title, tag = q.title, f" {q.wanted.tag}" if q.wanted else ""
+    said = []
     step("TMDB")
     matches, by = candidates(title), "TMDB"
-    if len(title) >= 3 and (not matches or closeness(title, matches[0]) < SURE) and (hit := fuzzy(title)):
+    if (
+        len(title) >= 3
+        and (not matches or closeness(title, matches[0]) < SURE)
+        and (hit := best_match(title, known_titles()))
+    ):
         matches, by = [hit] + [m for m in matches if m["id"] != hit["id"]], "fuzzy match"
     elif len(title) >= 3 and (not matches or closeness(title, matches[0]) < SURE) and llm.on():
         step("LLM")
-        g = llm.guess(title, llm.SPELL)
-        # a guess that looks nothing like the search is made up ("zzqxw" -> "The Mandalorian")
-        if g and norm(g["title"]) != norm(title) and similar(title, g["title"]) >= GUESS_LIKE:
-            guessed = candidates(g["title"]) or [
-                {
-                    "kind": "multi",
-                    "id": None,
-                    "title": g["title"],
-                    "original": "",
-                    "year": None,
-                    "popularity": 0,
-                    "poster": None,
-                }
-            ]
+        guessed, answer = ask_llm(title)
+        said.append(answer)
+        if guessed:
             matches, by = guessed + [m for m in matches if m["id"] not in {x["id"] for x in guessed}], "LLM"
     best = matches[0]["title"] if matches else title
     query = (norm(best) + tag).strip()
-    return {"query": query, "matches": matches[:6], "by": by if norm(best) != norm(title) else ""}
+    return {
+        "query": query,
+        "matches": matches[:6],
+        "by": by if norm(best) != norm(title) else "",
+        "llm": said[0] if said else None,
+    }
+
+
+def ask_llm(title: str) -> tuple[list[dict], dict | None]:
+    """The titles the LLM thinks were meant, [] when it knows no better, and what it answered."""
+    said = []
+    g = llm.guess(title, llm.SPELL, said=said.append)
+    answer = said[0] if said else None
+    # a guess that looks nothing like the search is made up ("zzqxw" -> "The Mandalorian")
+    if not g or norm(g["title"]) == norm(title) or similar(title, g["title"]) < GUESS_LIKE:
+        return [], answer
+    unknown = {
+        "kind": "multi",
+        "id": None,
+        "title": g["title"],
+        "original": "",
+        "year": None,
+        "popularity": 0,
+        "poster": None,
+    }
+    return candidates(g["title"]) or [unknown], answer
 
 
 def closeness(title: str, match: dict) -> float:
@@ -89,22 +110,16 @@ def candidates(title: str) -> list[dict]:
     return out
 
 
-def fuzzy(title: str) -> dict | None:
-    """The known title every word of the search matches best, popular ones first on a tie."""
-    scored = [(text_score(title, t["title"]), t["popularity"], t) for t in known_titles()]
-    scored = [x for x in scored if x[0] > 0]
-    return max(scored, key=lambda x: (round(x[0], 1), x[1]))[2] if scored else None
-
-
 def known_titles() -> list[dict]:
-    """TMDB's top-rated, popular and trending shows and movies (kept a day in data/titles.json, refreshed in the
+    """The shows and movies most people voted for on TMDB, and its popular and trending ones (kept a day in data/titles.json, refreshed in the
     background) and what's in the library."""
     file = app.settings.file.parent / "titles.json"
     try:
         saved = json.loads(file.read_text())
     except (FileNotFoundError, ValueError):
         saved = {"at": 0, "titles": []}
-    if time.time() - saved["at"] > POOL_DAYS * 86400 and _refreshing.acquire(blocking=False):
+    old = time.time() - saved["at"] > POOL_DAYS * 86400 or saved.get("pool") != repr(POOL)
+    if old and _refreshing.acquire(blocking=False):
         threading.Thread(target=_refresh, args=(file,), daemon=True).start()
     return saved["titles"] + library_titles()
 
@@ -112,15 +127,15 @@ def known_titles() -> list[dict]:
 def _refresh(file) -> None:
     try:
         found, seen = [], set()
-        for path, pages in POOL:
+        for path, pages, params in POOL:
+            kind = next((k for k in ("tv", "movie") if k in path.split("/")), None)  # trending: each its own
             for page in range(1, pages + 1):
-                kind = path.split("/")[0] if path.split("/")[0] in ("tv", "movie") else None
-                for r in tmdb.get(path, page=page).get("results", []):
+                for r in tmdb.fetch(path, page=page, **params).get("results", []):
                     t = tmdb._title(r, r.get("media_type") or kind)
                     if t["kind"] in ("tv", "movie") and (t["kind"], t["id"]) not in seen:
                         seen.add((t["kind"], t["id"]))
-                        found.append(t)
-        file.write_text(json.dumps({"at": time.time(), "titles": found}))
+                        found.append({**t, "votes": r.get("vote_count") or 0})
+        file.write_text(json.dumps({"at": time.time(), "pool": repr(POOL), "titles": found}))
     except Exception as e:  # no TMDB key or no network: the fuzzy match just knows fewer titles
         print("titles:", e)
     finally:

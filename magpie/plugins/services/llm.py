@@ -3,6 +3,8 @@ OpenAI-compatible API (Ollama, LM Studio, OpenAI, Claude, Gemini, OpenRouter, or
 
 import json
 import re
+import urllib.error
+from collections.abc import Callable
 
 from magpie import app, plugins
 from magpie.net import request
@@ -88,15 +90,18 @@ class Llm(Service):
             ),
         }
 
-    def ask(self, prompt: str) -> str:
-        if self.opt("provider") == "ollama":  # its own API can turn thinking off; through /v1 qwen3 thinks for a minute
+    def ask(self, prompt: str, schema: dict | None = None) -> str:
+        """schema: what the JSON has to hold; the provider enforces it."""
+        if (
+            self.opt("provider") == "ollama"
+        ):  # its own API can turn thinking off; through /v1 qwen3 thinks for a minute
             r = request(
                 f"{self.base().removesuffix('/v1')}/api/chat",
                 {
                     "model": self.model(),
                     "messages": [{"role": "user", "content": prompt}],
                     "think": False,
-                    "format": "json",
+                    "format": schema or "json",
                     "stream": False,
                     "keep_alive": "30m",
                 },
@@ -104,17 +109,25 @@ class Llm(Service):
                 timeout=self.opt("timeout"),
             )
             return r["message"]["content"]
-        r = request(
+        url, body = (
             f"{self.base()}/chat/completions",
-            {
-                "model": self.model(),
-                "messages": [{"role": "user", "content": prompt}],
-                "response_format": {"type": "json_object"},
-            },
-            headers=self.headers(),
-            timeout=self.opt("timeout"),
+            {"model": self.model(), "messages": [{"role": "user", "content": prompt}]},
         )
-        return r["choices"][0]["message"]["content"]
+        # Claude and LM Studio take no other kind of response_format
+        form = {"type": "json_schema", "json_schema": {"name": "answer", "strict": True, "schema": schema}}
+        try:
+            r = request(
+                url,
+                {**body, "response_format": form} if schema else body,
+                headers=self.headers(),
+                timeout=self.opt("timeout"),
+            )
+        except urllib.error.HTTPError as e:
+            if not schema or e.code not in (400, 422):
+                raise
+            # a model or server without schemas: the prompt alone has to do
+            r = request(url, body, headers=self.headers(), timeout=self.opt("timeout"))
+        return r["choices"][0]["message"]["content"] or ""
 
     def models(self) -> list[str]:
         limit = "?limit=1000" if self.opt("provider") == "anthropic" else ""  # Anthropic pages 20 by default
@@ -136,13 +149,36 @@ class Llm(Service):
 
 IDENTIFY = """Which movie or TV show does this text refer to? It is a torrent release name or a file path.
 Text: {text}
-Reply with JSON only: {{"title": "official English title", "year": number or null, "type": "movie" or "tv", "season": number or null, "episode": number or null}}"""
+Reply with only this JSON object, no other text: {{"title": "official English title", "year": number or null, "type": "movie" or "tv", "season": number or null, "episode": number or null}}"""
 
 SPELL = """Someone typed this into a movie and TV show search: quickly, maybe with typos, missing letters or words cut short.
 For example "brakin bad" means Breaking Bad and "how i met yo mo" means How I Met Your Mother.
-If it means no real movie or show, reply with the search itself.
+If it means no real movie or show, use the search itself as the title.
 Search: {text}
-Which movie or TV show do they most likely mean? Reply with JSON only: {{"title": "its official title"}}"""
+Which movie or TV show do they most likely mean? Reply with only this JSON object, no other text: {{"title": "its official title"}}"""
+
+# small models forget the title when only asked for JSON: qwen3:4b did in half of the typo questions
+_NUMBER = {"type": ["integer", "null"]}
+SCHEMAS = {
+    IDENTIFY: {
+        "type": "object",
+        "properties": {
+            "title": {"type": "string"},
+            "year": _NUMBER,
+            "type": {"type": "string", "enum": ["movie", "tv"]},
+            "season": _NUMBER,
+            "episode": _NUMBER,
+        },
+        "required": ["title", "year", "type", "season", "episode"],
+        "additionalProperties": False,
+    },
+    SPELL: {
+        "type": "object",
+        "properties": {"title": {"type": "string"}},
+        "required": ["title"],
+        "additionalProperties": False,
+    },
+}
 
 
 def on() -> bool:
@@ -150,14 +186,24 @@ def on() -> bool:
     return app.settings.plugin("service", "llm")["enabled"]
 
 
-def guess(text: str, prompt: str = IDENTIFY) -> dict | None:
+def guess(
+    text: str, prompt: str = IDENTIFY, said: Callable[[dict], None] = lambda answer: None
+) -> dict | None:
+    """said: told what came back, {text, error}: the title, else the raw answer or what went wrong."""
     if not on():
         return None
     try:
-        answer = plugins.get("service", "llm").ask(prompt.format(text=text))
+        answer = plugins.get("service", "llm").ask(prompt.format(text=text), SCHEMAS.get(prompt))
         # thinking models may wrap the JSON in prose or <think> blocks
         found = re.search(r"\{.*\}", answer, re.S)
         g = json.loads(found[0]) if found else None
-        return g if isinstance(g, dict) and isinstance(g.get("title"), str) and g["title"].strip() else None
-    except Exception:
+        if isinstance(g, dict) and isinstance(g.get("title"), str) and g["title"].strip():
+            said({"text": g["title"], "error": False})
+            return g
+        print(f"LLM: no title for {text!r}: {answer[:200]!r}")
+        said({"text": answer[:300].strip() or "an empty answer", "error": True})
+        return None
+    except Exception as e:
+        print(f"LLM: {text!r} failed: {e}")
+        said({"text": str(e), "error": True})
         return None  # the LLM is only a fallback; no answer means "no match"

@@ -61,7 +61,8 @@ class Handler(SimpleHTTPRequestHandler):
             return
         url = urlparse(self.path)
         if url.path == "/api/search":
-            return self.stream_search(parse_qs(url.query).get("q", [""])[0])
+            params = parse_qs(url.query)
+            return self.stream_search(params.get("q", [""])[0], fresh="fresh" in params)
         if url.path == "/api/jobs/go":
             return self.go_to_library(parse_qs(url.query).get("id", ["0"])[0])
         route = GET.get(url.path)
@@ -101,7 +102,7 @@ class Handler(SimpleHTTPRequestHandler):
         self.send_header("Location", target)
         self.end_headers()
 
-    def stream_search(self, text: str) -> None:
+    def stream_search(self, text: str, fresh: bool = False) -> None:
         """Server-sent events, see search.run. A closed tab stops the events; the indexer requests still finish."""
         if not text.strip():
             return self.send_json(400, {"error": "empty search"})
@@ -122,7 +123,7 @@ class Handler(SimpleHTTPRequestHandler):
                     gone.set()
 
         try:
-            search.run(text, emit)
+            search.run(text, emit, fresh)
         except Exception as e:
             emit("fail", {"error": str(e)})
         self.close_connection = True

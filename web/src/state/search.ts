@@ -22,6 +22,8 @@ export const [showOther, setShowOther] = createSignal(false);
 export const [wantLabel, setWantLabel] = createSignal(""); // "season 6" or "S06E03"
 /** The fixed spelling the search also ran with, and who fixed it (TMDB, fuzzy match, LLM). */
 export const [fixed, setFixed] = createSignal<{ query: string; title: string; by: string } | null>(null);
+/** What the LLM answered when asked about the spelling, null when it wasn't. */
+export const [llmSaid, setLlmSaid] = createSignal<{ text: string; error: boolean } | null>(null);
 /** Who checks the spelling right now (TMDB, LLM), "" when nobody is. */
 export const [checking, setChecking] = createSignal("");
 const [busy, setBusy] = createSignal(false);
@@ -65,18 +67,20 @@ export async function reloadIndexers() {
 
 let source: EventSource | null = null;
 
-export function runSearch(text: string) {
+/** fresh: "Try again", which also asks TMDB and the LLM anew about the spelling. */
+export function runSearch(text: string, fresh = false) {
   source?.close();
   setQuery(text);
   setResults([]);
   setShowOther(false);
   setWantLabel("");
   setFixed(null);
+  setLlmSaid(null);
   setChecking("");
   setOnlyFrom(new Set<string>());
   setLog([]);
   setBusy(true);
-  const es = (source = new EventSource(api.searchUrl(text)));
+  const es = (source = new EventSource(api.searchUrl(text, fresh)));
   const on = <T,>(event: string, fn: (data: T) => void) =>
     es.addEventListener(event, (e) => fn(JSON.parse((e as MessageEvent).data)));
   const end = () => {
@@ -103,6 +107,7 @@ export function runSearch(text: string) {
     setResults((prev) => prev.map((r) => (scores[r.key] ? { ...r, score: scores[r.key][0], fits: scores[r.key][1] } : r))),
   );
   on<{ query: string; title: string; by: string }>("fixed", setFixed);
+  on<{ text: string; error: boolean }>("llm", setLlmSaid);
   on<{ by: string }>("checking", ({ by }) => setChecking(by));
   on<LogLine>("log", (line) => setLog((lines) => [...lines, line]));
   on("done", end);
