@@ -38,7 +38,7 @@ export const librarySection: SectionDef = {
             id="seeding"
             icon="eraser"
             title="When seeding ends"
-            description="Whether magpie cleans up the download. Files in the library are hardlinks, so they take no extra space while the torrent keeps seeding. How long it seeds is up to your download client's share limits (in qBittorrent under Settings → BitTorrent). magpie never changes them."
+            description="Whether magpie cleans up the download. Files in the library are hardlinks, so they take no extra space while the torrent keeps seeding. How long it seeds is up to your download client's share limits (in qBittorrent under Settings → BitTorrent). magpie only lifts them for the indexers picked under Seed forever in the qBittorrent settings."
           >
             <Row label="Delete the download" hint="The library copy stays. When the client stops seeding, magpie deletes the torrent and its downloaded files. Turn this off to keep everything in the client.">
               <Switch checked={draft.cleanup} onChange={(v) => change((s) => (s.cleanup = v), part("cleanup"))}>

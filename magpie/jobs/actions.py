@@ -45,7 +45,7 @@ class Actions:
             created=time.time(),
         )
         try:
-            plugins.client().add(url, job_id)
+            plugins.client().add(url, job_id, indexer)
         except Exception as e:
             self.jobs.update(job_id, status="error", error=f"{plugins.client().label}: {e}")
         self.wake.set()

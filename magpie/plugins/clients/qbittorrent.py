@@ -22,8 +22,8 @@ class QBittorrent(DownloadClient):
     name = "qbittorrent"
     label = "qBittorrent"
     description = (
-        "Downloads through qBittorrent's Web UI. magpie only touches the torrents it added and never changes "
-        "seeding limits, so they seed as long as qBittorrent's own share limits allow."
+        "Downloads through qBittorrent's Web UI. magpie only touches the torrents it added. They seed as long "
+        "as qBittorrent's own share limits allow, except those from the indexers picked under Seed forever."
     )
     options = (
         Option(
@@ -43,6 +43,14 @@ class QBittorrent(DownloadClient):
             "/media/downloads, and magpie needs it to find the files. The suggestion is qBittorrent's default save "
             "path.",
             env="QBIT_DOWNLOADS",
+            suggest=True,
+        ),
+        Option(
+            "seed_forever",
+            "Seed forever",
+            [],
+            "New torrents from these indexers ignore qBittorrent's ratio and seeding time limits. For trackers that "
+            "want you to keep seeding. Torrents already in qBittorrent keep the limits they have.",
             suggest=True,
         ),
         Option(
@@ -99,9 +107,12 @@ class QBittorrent(DownloadClient):
                     )
                     raise RuntimeError(self._refused[login]) from e
 
-    def add(self, url: str, job_id: int) -> None:
-        tags = f"{self.opt('tag')},g{job_id}"
-        if self._api("torrents/add", {"urls": plugins.url_for_client(url), "tags": tags}) == "Fails.":
+    def add(self, url: str, job_id: int, indexer: str | None = None) -> None:
+        data = {"urls": plugins.url_for_client(url), "tags": f"{self.opt('tag')},g{job_id}"}
+        if (indexer or "").lower() in [name.lower() for name in self.opt("seed_forever")]:
+            # -1: no limit
+            data |= dict.fromkeys(("ratioLimit", "seedingTimeLimit", "inactiveSeedingTimeLimit"), -1)
+        if self._api("torrents/add", data) == "Fails.":
             raise RuntimeError("qBittorrent rejected the torrent (already added?)")
 
     def torrents(self) -> list[Torrent]:
@@ -125,6 +136,10 @@ class QBittorrent(DownloadClient):
         return f"qBittorrent {version}: {len(self.torrents())} torrents of magpie"
 
     def suggestions(self, key: str) -> list[str]:
+        if key == "seed_forever":
+            from magpie.plugins.search import indexers  # it imports the plugins
+
+            return sorted({ix["name"] for ix in indexers() if not ix.get("error")})
         return [str(self._api("app/defaultSavePath")).rstrip("/")] if key == "downloads" else []
 
     def local_dir(self, save_path: str) -> Path:

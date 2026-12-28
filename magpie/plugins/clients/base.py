@@ -11,7 +11,8 @@ class DownloadClient(Plugin):
     section = "downloads"
     connection = True
 
-    def add(self, url: str, job_id: int) -> None:
+    def add(self, url: str, job_id: int, indexer: str | None = None) -> None:
+        """indexer: the name of the one the release came from, None when unknown."""
         raise NotImplementedError
 
     def torrents(self) -> list[Torrent]:

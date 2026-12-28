@@ -262,3 +262,13 @@ def test_cancel_works_without_the_client(refusing: list[str]):
     assert app.actions.cancel(job) == {"warning": None}
     job = app.jobs.add(title="z", status="downloading", created=time.time())  # not listed by the client yet
     assert "doesn't list" in app.actions.cancel(job)["warning"]
+
+
+def test_seed_forever_lifts_the_limits_per_indexer(monkeypatch: pytest.MonkeyPatch):
+    added = []
+    monkeypatch.setattr(plugins.client(), "_api", lambda path, data=None: added.append(data))
+    app.settings.save({"plugins": {"client.qbittorrent": {"seed_forever": ["RocketHD (API)"]}}})
+    for indexer in ("RocketHD (API)", "1337x", None):
+        app.actions.add("x", "magnet:?xt=urn:btih:abc", indexer=indexer)
+    limits = ("ratioLimit", "seedingTimeLimit", "inactiveSeedingTimeLimit")
+    assert [[data.get(k) for k in limits] for data in added] == [[-1] * 3, [None] * 3, [None] * 3]
