@@ -8,17 +8,22 @@ import { checking, fixed, indexers, llmSaid, query, results, runSearch, searchin
 
 /** Long searches (slow trackers) get the GIF; short ones only ever see the skeleton. */
 const SLOW_MS = 3000;
+/** From here on the last one or two indexers don't hold up "Nothing found". */
+const STUCK_MS = 6000;
 
 const CHECK_SHOW_MS = 600; // a spelling check that answers quickly shows no banner, so it doesn't flash
 
 export function Results() {
   const [slow, setSlow] = createSignal(false);
+  const [stuck, setStuck] = createSignal(false);
   createEffect(searching, (on) => {
     setSlow(false);
+    setStuck(false);
     if (!on) return;
-    const timer = setTimeout(() => setSlow(true), SLOW_MS);
-    return () => clearTimeout(timer);
+    const timers = [setTimeout(() => setSlow(true), SLOW_MS), setTimeout(() => setStuck(true), STUCK_MS)];
+    return () => timers.forEach(clearTimeout);
   });
+  const nothing = () => !results().length && (!searching() || (stuck() && !checking() && !!waitingFor()));
   const [shown, setShown] = createSignal("");
   createEffect(checking, (by) => {
     setShown("");
@@ -43,7 +48,7 @@ export function Results() {
           </Show>
         </p>
       </Show>
-      <Show when={searching() && !results().length}>
+      <Show when={searching() && !results().length && !nothing()}>
         <Show when={slow()} fallback={<Skeleton />}>
           <GifState title={waitingFor() ? `Nothing yet, still waiting for ${waitingFor()}…` : "Still searching…"} lines={WAITING} />
         </Show>
@@ -56,12 +61,18 @@ export function Results() {
       <Show when={results().length && !visible().length}>
         <p class="px-2 py-8 text-center text-sm text-muted">Nothing matches these filters.</p>
       </Show>
-      <Show when={!searching() && !results().length}>
+      <Show when={nothing()}>
         <GifState title={`Nothing found for “${query()}”`}>
           <p class="mt-1 max-w-sm text-sm text-muted">
             {fixed() ? `Not under “${fixed()?.title}” either. ` : ""}Try fewer words, the show's full name, or check the
             spelling. Settings → Connections shows which indexers are on.
           </p>
+          <Show when={searching() && waitingFor()}>
+            <p class="mt-2 flex items-center gap-1.5 text-sm text-muted">
+              <Icon name="refresh" class="size-3.5 shrink-0 animate-spin" />
+              {waitingFor()} hasn't answered yet. Anything it finds shows up here.
+            </p>
+          </Show>
           <Show keyed when={llmSaid()}>
             {(said) => (
               <p class="mt-4 flex max-w-sm gap-1.5 text-left text-sm text-muted">
