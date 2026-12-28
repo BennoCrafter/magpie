@@ -52,7 +52,7 @@ class Demo(DownloadClient):
         self._torrents: dict[str, dict] = {}
         self._lock = threading.Lock()
 
-    def add(self, url: str, job_id: int, indexer: str | None = None) -> None:
+    def add(self, url: str, job_id: int, seed: dict | None = None) -> None:
         h, name, files = metadata(url)
         with self._lock:
             if h in self._torrents:

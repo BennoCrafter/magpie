@@ -47,7 +47,8 @@ end into `dev/media/library`. Put `TMDB_KEY` and `PROWLARR_KEY` in `.env`, plus 
   elsewhere (e.g. `TV/Anime` → `anime/`); the review can change the folder.
   Whether it links on its own depends on the policy in Settings; anything unsure waits in the job list.
 - **Cleanup:** qBittorrent stops seeding at its share limit; magpie then deletes the torrent and its download.
-  New torrents from the indexers under "Seed forever" (Settings, qBittorrent) are added without a limit.
+  Settings → Library → How long to seed sets a ratio and days per indexer (either, both or forever); without a rule
+  qBittorrent's own limits count. A rule applies to torrents added after it.
   Library files are hardlinks, so they stay. Deleting a job never touches the library.
 - **Setup:** a new install opens a wizard that connects and checks each service; Settings → System runs it again.
 - **Refused login:** when qBittorrent turns magpie's login down, magpie stops asking (qBittorrent bans an address after a

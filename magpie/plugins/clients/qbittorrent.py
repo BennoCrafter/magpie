@@ -22,8 +22,8 @@ class QBittorrent(DownloadClient):
     name = "qbittorrent"
     label = "qBittorrent"
     description = (
-        "Downloads through qBittorrent's Web UI. magpie only touches the torrents it added. They seed as long "
-        "as qBittorrent's own share limits allow, except those from the indexers picked under Seed forever."
+        "Downloads through qBittorrent's Web UI. magpie only touches the torrents it added. How long they "
+        "seed is set in Library → How long to seed."
     )
     options = (
         Option(
@@ -43,14 +43,6 @@ class QBittorrent(DownloadClient):
             "/media/downloads, and magpie needs it to find the files. The suggestion is qBittorrent's default save "
             "path.",
             env="QBIT_DOWNLOADS",
-            suggest=True,
-        ),
-        Option(
-            "seed_forever",
-            "Seed forever",
-            [],
-            "New torrents from these indexers ignore qBittorrent's ratio and seeding time limits. For trackers that "
-            "want you to keep seeding. Torrents already in qBittorrent keep the limits they have.",
             suggest=True,
         ),
         Option(
@@ -107,11 +99,10 @@ class QBittorrent(DownloadClient):
                     )
                     raise RuntimeError(self._refused[login]) from e
 
-    def add(self, url: str, job_id: int, indexer: str | None = None) -> None:
+    def add(self, url: str, job_id: int, seed: dict | None = None) -> None:
         data = {"urls": plugins.url_for_client(url), "tags": f"{self.opt('tag')},g{job_id}"}
-        if (indexer or "").lower() in [name.lower() for name in self.opt("seed_forever")]:
-            # -1: no limit
-            data |= dict.fromkeys(("ratioLimit", "seedingTimeLimit", "inactiveSeedingTimeLimit"), -1)
+        if seed:
+            data |= share_limits(seed)
         if self._api("torrents/add", data) == "Fails.":
             raise RuntimeError("qBittorrent rejected the torrent (already added?)")
 
@@ -123,6 +114,21 @@ class QBittorrent(DownloadClient):
 
     def adopt(self, torrent_hash: str, job_id: int) -> None:
         self._api("torrents/addTags", {"hashes": torrent_hash, "tags": f"{self.opt('tag')},g{job_id}"})
+
+    def seed_limits(self) -> dict:
+        p = self._api("app/preferences")
+
+        def days(key: str) -> float | None:
+            return round(p[key] / 1440, 2) if p.get(f"{key}_enabled") else None
+
+        return {
+            "until": "both" if p.get("share_limits_mode") == "MatchAll" else "either",
+            "ratio": p["max_ratio"] if p.get("max_ratio_enabled") else None,
+            "days": days("max_seeding_time"),
+            "idle_days": days("max_inactive_seeding_time"),
+            "removes": p.get("max_ratio_act") in (1, 3),  # 3: with its files
+            "both": "share_limits_mode" in p,  # an older qBittorrent stops at the first limit
+        }
 
     def files(self, torrent_hash: str) -> list[dict]:
         return self._api(f"torrents/files?hash={torrent_hash}")
@@ -136,15 +142,24 @@ class QBittorrent(DownloadClient):
         return f"qBittorrent {version}: {len(self.torrents())} torrents of magpie"
 
     def suggestions(self, key: str) -> list[str]:
-        if key == "seed_forever":
-            from magpie.plugins.search import indexers  # it imports the plugins
-
-            return sorted({ix["name"] for ix in indexers() if not ix.get("error")})
         return [str(self._api("app/defaultSavePath")).rstrip("/")] if key == "downloads" else []
 
     def local_dir(self, save_path: str) -> Path:
         root = self.opt("downloads")
         return Path(save_path).relative_to(root) if save_path.startswith(root) else Path()
+
+
+def share_limits(seed: dict) -> dict:
+    """A seed rule as torrents/add takes it; -1 is no limit. It always stops the torrent, never removes it: magpie
+    cleans up itself once the files are in the library."""
+    ratio, days = (None, None) if seed["until"] == "forever" else (seed["ratio"], seed["days"])
+    return {
+        "ratioLimit": -1 if ratio is None else ratio,
+        "seedingTimeLimit": -1 if days is None else max(1, round(days * 1440)),
+        "inactiveSeedingTimeLimit": -1,
+        "shareLimitsMode": "MatchAll" if seed["until"] == "both" else "MatchAny",
+        "shareLimitAction": "Stop",
+    }
 
 
 def torrent(t: dict) -> Torrent:

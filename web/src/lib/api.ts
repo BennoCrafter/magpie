@@ -1,6 +1,6 @@
 // The server's JSON API, see magpie/api/routes.py.
 import { createSignal } from "solid-js";
-import type { ClientTorrent, Draft, FileFix, FilterDef, FolderStatus, Indexer, Job, JobAction, Kind, LayoutPreview, PluginInfo, Release, Settings, Suggestion } from "./types";
+import type { ClientSeeding, ClientTorrent, Draft, FileFix, FilterDef, FolderStatus, Indexer, Job, JobAction, Kind, LayoutPreview, PluginInfo, Release, Settings, Suggestion } from "./types";
 
 /** True once the API answered 401: the app then shows the login page (components/shell/Login.tsx). */
 export const [loginNeeded, setLoginNeeded] = createSignal(false);
@@ -42,6 +42,7 @@ export const api = {
   untracked: () => call<ClientTorrent[]>("api/torrents"),
   importTorrent: (hash: string) => call<{ id: number }>("api/torrents/import", { hash }),
   client: () => call<{ problem: string }>("api/client"),
+  clientSeeding: () => call<ClientSeeding | null>("api/client/seeding"),
   jobAction: (id: number, action: JobAction) => call<{ warning?: string | null }>(`api/jobs/${id}/${action}`, {}),
   pickTitle: (id: number, kind: Kind, tmdbId: number) => call<object>(`api/jobs/${id}/match`, { kind, id: tmdbId }),
   fixFiles: (id: number, files: FileFix[]) => call<object>(`api/jobs/${id}/match`, { files }),

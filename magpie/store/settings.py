@@ -8,7 +8,15 @@ from pathlib import Path
 
 from magpie import plugins
 from magpie.plugins.services import discord, pigeon
-from magpie.store.clean import choices, clean_custom_filters, clean_options, clean_path_rules, clean_source
+from magpie.store.clean import (
+    choices,
+    clean_custom_filters,
+    clean_options,
+    clean_path_rules,
+    clean_seed_limits,
+    clean_seed_rules,
+    clean_source,
+)
 
 POLICIES = ("confident", "always", "never")
 EVENTS = ("review", "stalled", "failed", "added")
@@ -22,6 +30,10 @@ DEFAULTS = {
     "custom_filters": [],
     # library folders by release: {field: category | indexer, value, path}; the first that fits wins
     "path_rules": [],
+    # how long new torrents seed, per indexer: {indexer, until: client | either | both | forever, ratio, days}; None: no
+    # such limit
+    "seed_rules": [],
+    "seed_default": {"until": "client", "ratio": None, "days": None},  # all other indexers
     "indexer_minutes": 10,  # how long the list of indexers is kept before asking again
     "public_url": "",
     "filters": {},  # default choices per filter; [] is "Any"
@@ -175,6 +187,8 @@ class Settings:
             "cleanup": bool(body.get("cleanup", old["cleanup"])),
             "custom_filters": clean_custom_filters(body.get("custom_filters", old["custom_filters"])),
             "path_rules": clean_path_rules(body.get("path_rules", old["path_rules"])),
+            "seed_rules": clean_seed_rules(body.get("seed_rules", old["seed_rules"])),
+            "seed_default": clean_seed_limits(body.get("seed_default", old["seed_default"]), "all others"),
             "indexer_minutes": indexer_minutes,
             "notify": {e: bool(body.get("notify", old["notify"]).get(e, old["notify"][e])) for e in EVENTS},
             "public_url": str(body.get("public_url", old["public_url"])).strip().rstrip("/"),

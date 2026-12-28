@@ -11,8 +11,9 @@ class DownloadClient(Plugin):
     section = "downloads"
     connection = True
 
-    def add(self, url: str, job_id: int, indexer: str | None = None) -> None:
-        """indexer: the name of the one the release came from, None when unknown."""
+    def add(self, url: str, job_id: int, seed: dict | None = None) -> None:
+        """seed: how long to seed it, {until: either | both | forever, ratio, days}, a limit that is None doesn't
+        count; None: the client's own limits."""
         raise NotImplementedError
 
     def torrents(self) -> list[Torrent]:
@@ -26,6 +27,11 @@ class DownloadClient(Plugin):
     def adopt(self, torrent_hash: str, job_id: int) -> None:
         """Tie a torrent magpie didn't add to a job, like add() does for its own."""
         raise NotImplementedError
+
+    def seed_limits(self) -> dict | None:
+        """The client's own limits, to show in Settings: {until, ratio, days, idle_days, removes: it deletes the torrent
+        instead of stopping it, both: it can wait for both limits}. None when it has none to tell."""
+        return None
 
     def files(self, torrent_hash: str) -> list[dict]:
         """[{"name": path inside the torrent, "size": bytes, "progress": 0..1}]"""

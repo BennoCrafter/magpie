@@ -5,7 +5,7 @@ import threading
 import time
 from pathlib import Path
 
-from magpie import plugins
+from magpie import app, plugins
 from magpie.jobs import cards
 from magpie.jobs.library import Library
 from magpie.jobs.notifier import Notifier
@@ -16,6 +16,14 @@ from magpie.plugins.services.library import sub_exts, video_exts
 from magpie.store.jobs import JobStore
 
 FINISHED = ("linked", "cancelled", "error")  # statuses a job can be removed in
+
+
+def seed_rule(indexer: str | None) -> dict | None:
+    """How long to seed a release from this indexer; None: as the download client is set."""
+    s = app.settings.get()
+    name = (indexer or "").lower()
+    rule = next((r for r in s["seed_rules"] if r["indexer"].lower() == name), s["seed_default"])
+    return None if rule["until"] == "client" else rule
 
 
 class Actions:
@@ -45,7 +53,7 @@ class Actions:
             created=time.time(),
         )
         try:
-            plugins.client().add(url, job_id, indexer)
+            plugins.client().add(url, job_id, seed_rule(indexer))
         except Exception as e:
             self.jobs.update(job_id, status="error", error=f"{plugins.client().label}: {e}")
         self.wake.set()

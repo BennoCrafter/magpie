@@ -164,6 +164,15 @@ export type Job = {
 
 export type PathRule = { field: "category" | "indexer"; value: string; path: string };
 
+/** client: as the download client is set; a limit that is null doesn't count. */
+export type SeedLimits = { until: "client" | "either" | "both" | "forever"; ratio: number | null; days: number | null };
+
+/** How long new torrents from an indexer seed. */
+export type SeedRule = SeedLimits & { indexer: string };
+
+/** The download client's own limits. removes: it deletes the torrent instead of stopping it; both: it can wait for both. */
+export type ClientSeeding = Omit<SeedLimits, "until"> & { until: "either" | "both"; idle_days: number | null; removes: boolean; both: boolean };
+
 /** Settings → Library → Library layout: where the unsaved values put a show and a movie, or what's wrong with them. */
 export type LayoutPreview = { examples?: { episode: string; movie: string }; error?: string; folders: string[] };
 
@@ -184,6 +193,8 @@ export type Settings = {
   cleanup: boolean;
   custom_filters: { name: string; words: string[]; hide: boolean }[];
   path_rules: PathRule[];
+  seed_rules: SeedRule[];
+  seed_default: SeedLimits; // indexers without a rule
   labels: { client: string; mediaserver: string };
   plugins: Record<string, PluginConfig>; // "kind.name"
 };

@@ -41,6 +41,40 @@ def clean_path_rules(body: object) -> list[dict]:
     return out
 
 
+SEED_UNTIL = ("client", "either", "both", "forever")
+
+
+def clean_seed_limits(body: object, who: str) -> dict:
+    if not isinstance(body, dict) or body.get("until") not in SEED_UNTIL:
+        raise ValueError(f"Seeding for {who}: choose how long")
+    limits = {}
+    for key in ("ratio", "days"):
+        value = body.get(key)
+        try:
+            limits[key] = None if value in (None, "") else float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"Seeding for {who}: {key} must be a number") from None
+        if limits[key] is not None and not 0 < limits[key] < 10_000:  # also turns away nan
+            raise ValueError(f"Seeding for {who}: {key} must be above 0 and below 10,000")
+    if body["until"] in ("either", "both") and limits["ratio"] is None and limits["days"] is None:
+        raise ValueError(f"Seeding for {who}: set a ratio or days, or choose to seed forever")
+    return {"until": body["until"], **limits}
+
+
+def clean_seed_rules(body: object) -> list[dict]:
+    if not isinstance(body, list) or not all(isinstance(r, dict) for r in body):
+        raise ValueError("seed rules must be a list")
+    out = {}
+    for r in body:
+        name = str(r.get("indexer") or "").strip()
+        if not name:
+            raise ValueError("a seed rule needs an indexer")
+        if name.lower() in out:
+            raise ValueError(f"{name} has two seed rules")
+        out[name.lower()] = {"indexer": name, **clean_seed_limits(r, name)}
+    return list(out.values())
+
+
 def clean_options(cls: type, values: dict, before: dict) -> dict:
     """Validated stored options of a plugin; an empty secret keeps the stored one, defaults stay unsaved so the
     environment keeps setting them."""

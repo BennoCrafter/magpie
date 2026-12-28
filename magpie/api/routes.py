@@ -118,6 +118,7 @@ GET = {
     "/api/filters": lambda q: [f.definition() for f in plugins.active("filter")] + custom_filters(),
     "/api/jobs/open": lambda q: open_in_library(int(q.get("id", 0))),
     "/api/client": lambda q: {"problem": plugins.client().problem()},
+    "/api/client/seeding": lambda q: plugins.client().seed_limits(),
     "/api/plugins": lambda q: plugins.catalog(),
     "/api/settings/folders": lambda q: library.folders(q.get("downloads", ""), q.get("library", "")),
     "/api/torrents": lambda q: [

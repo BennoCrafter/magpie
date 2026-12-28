@@ -2,6 +2,7 @@
 import { FolderRules } from "../cards/library/FolderRules";
 import { Folders } from "../cards/library/Folders";
 import { LibraryLayout } from "../cards/library/LibraryLayout";
+import { SeedRules } from "../cards/library/SeedRules";
 import { core, part, pluginsWhere, type SectionDef } from "./define";
 import { change, draft } from "../state";
 import { Card, Row } from "../ui/Card";
@@ -33,12 +34,13 @@ export const librarySection: SectionDef = {
             </Row>
           </Card>
         )),
+        core("seed-rules", `how long to seed seeding rules ratio days time share limit forever tracker indexer ${(draft.seed_rules ?? []).map((r) => r.indexer).join(" ")}`, () => <SeedRules />),
         core("seeding", "after seeding seed ratio share limit delete download cleanup keep torrent", () => (
           <Card
             id="seeding"
             icon="eraser"
             title="When seeding ends"
-            description="Whether magpie cleans up the download. Files in the library are hardlinks, so they take no extra space while the torrent keeps seeding. How long it seeds is up to your download client's share limits (in qBittorrent under Settings → BitTorrent). magpie only lifts them for the indexers picked under Seed forever in the qBittorrent settings."
+            description="Whether magpie cleans up the download. Files in the library are hardlinks, so they take no extra space while the torrent keeps seeding. How long it seeds is set above."
           >
             <Row label="Delete the download" hint="The library copy stays. When the client stops seeding, magpie deletes the torrent and its downloaded files. Turn this off to keep everything in the client.">
               <Switch checked={draft.cleanup} onChange={(v) => change((s) => (s.cleanup = v), part("cleanup"))}>

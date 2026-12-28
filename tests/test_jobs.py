@@ -264,11 +264,53 @@ def test_cancel_works_without_the_client(refusing: list[str]):
     assert "doesn't list" in app.actions.cancel(job)["warning"]
 
 
-def test_seed_forever_lifts_the_limits_per_indexer(monkeypatch: pytest.MonkeyPatch):
+def test_seed_rules(monkeypatch: pytest.MonkeyPatch):
     added = []
     monkeypatch.setattr(plugins.client(), "_api", lambda path, data=None: added.append(data))
-    app.settings.save({"plugins": {"client.qbittorrent": {"seed_forever": ["RocketHD (API)"]}}})
-    for indexer in ("RocketHD (API)", "1337x", None):
+
+    def limits(indexer: str | None) -> list:
         app.actions.add("x", "magnet:?xt=urn:btih:abc", indexer=indexer)
-    limits = ("ratioLimit", "seedingTimeLimit", "inactiveSeedingTimeLimit")
-    assert [[data.get(k) for k in limits] for data in added] == [[-1] * 3, [None] * 3, [None] * 3]
+        keys = ("ratioLimit", "seedingTimeLimit", "inactiveSeedingTimeLimit", "shareLimitsMode")
+        return [added[-1].get(k) for k in keys]
+
+    assert limits("1337x") == [None] * 4  # no rule: qBittorrent's own limits
+    rules = [
+        {"indexer": "RocketHD (API)", "until": "forever", "ratio": 1, "days": 7},
+        {"indexer": "HD-Space", "until": "both", "ratio": 1.5, "days": 0.5},
+    ]
+    app.settings.save({"seed_rules": rules, "seed_default": {"until": "either", "ratio": None, "days": 7}})
+    assert limits("rockethd (api)") == [-1, -1, -1, "MatchAny"]
+    assert limits("HD-Space") == [1.5, 720, -1, "MatchAll"]
+    assert limits("1337x") == limits(None) == [-1, 10080, -1, "MatchAny"]
+    for bad in (
+        [{"indexer": "", "until": "forever"}],
+        [rules[0], rules[0]],
+        [{"indexer": "x", "until": "either", "ratio": None, "days": ""}],
+        [{"indexer": "x", "until": "both", "ratio": "nan"}],
+        [{"indexer": "x", "until": "either", "days": -1}],
+    ):
+        with pytest.raises(ValueError):
+            app.settings.save({"seed_rules": bad})
+
+
+def test_client_seed_limits(monkeypatch: pytest.MonkeyPatch):
+    prefs = {
+        "max_ratio_enabled": True,
+        "max_ratio": 2,
+        "max_seeding_time_enabled": True,
+        "max_seeding_time": 10080,
+        "max_inactive_seeding_time_enabled": False,
+        "max_inactive_seeding_time": -1,
+        "max_ratio_act": 3,
+    }
+    monkeypatch.setattr(plugins.client(), "_api", lambda path, data=None: prefs)
+    want = {"until": "either", "ratio": 2, "days": 7, "idle_days": None, "removes": True, "both": False}
+    assert routes.GET["/api/client/seeding"]({}) == want
+    prefs |= {"share_limits_mode": "MatchAll", "max_ratio_enabled": False, "max_ratio_act": 0}
+    assert plugins.client().seed_limits() == {
+        **want,
+        "until": "both",
+        "ratio": None,
+        "removes": False,
+        "both": True,
+    }
