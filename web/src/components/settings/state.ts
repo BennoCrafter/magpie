@@ -39,20 +39,20 @@ export async function save(body: Partial<Settings>): Promise<Settings | null> {
 }
 
 let timer: ReturnType<typeof setTimeout>;
-let pending: Partial<Settings> = {};
+let pending: ((s: Settings) => Partial<Settings>)[] = []; // the parts changed since the last save
 
 /** Change the draft and save just that part a moment later; several quick changes go out together. */
 export function change(apply: (s: Settings) => unknown, part: (s: Settings) => Partial<Settings>) {
   setDraft((s) => {
     apply(s); // a draft setter that returns a value would replace the whole store
   });
+  pending.push(part);
   clearTimeout(timer);
   timer = setTimeout(() => {
-    const body = part(snapshot(draft));
-    pending = { ...pending, ...body, plugins: { ...pending.plugins, ...body.plugins } };
-    const out = pending;
-    pending = {};
-    save(out);
+    const now = snapshot(draft);
+    const bodies = pending.map((p) => p(now));
+    pending = [];
+    save(Object.assign({}, ...bodies, { plugins: Object.assign({}, ...bodies.map((b) => b.plugins)) }));
   }, 500);
 }
 
