@@ -18,7 +18,8 @@ def best_match(search: str, titles: list[dict]) -> dict | None:
     whole = SequenceMatcher(b="".join(words), autojunk=False)
     best, top = None, 0.0
     for t in titles:
-        score = closeness(words, matchers, whole, norm(t["title"]).split())
+        names = (t["title"], *t.get("also", ()))  # also: its titles in other languages
+        score = max(closeness(words, matchers, whole, norm(n).split()) for n in names)
         if score >= SURE:
             score += 0.02 * math.log10(1 + (t.get("votes", t["popularity"]) or 0))
             if score > top:

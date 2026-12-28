@@ -198,11 +198,11 @@ def run(text: str, emit: Callable[[str, Any], None], fresh: bool = False) -> Non
             st["pending"] -= 1
             emit("status", {"id": ix["id"], **st})
 
-    def respell(q: str, best: dict | None, by: str) -> None:
+    def respell(q: str, best: dict | None, by: str, year: str = "") -> None:
         """Search the fixed spelling too, and rank by it."""
         log(f"Fixed the spelling ({by}): also searching “{q}”")
         # with the episode asked for, as the search ran with it: "Brooklyn Nine-Nine S01E02"
-        title = f"{best['title']} {want.tag if want else ''}".strip() if best else q
+        title = " ".join([best["title"], *filter(None, [year, want.tag if want else ""])]) if best else q
         emit("fixed", {"query": q, "title": title, "by": by})
         with lock:
             rank[0] = Query.parse(q)
@@ -248,7 +248,7 @@ def run(text: str, emit: Callable[[str, Any], None], fresh: bool = False) -> Non
             if not setting("fix_spelling"):
                 pass
             elif not s["query"] or s["query"].lower() == query.padded.lower():
-                log("Spelling looks right, no second search")
+                log("No other spelling to search")
             elif norm(s["query"]) == norm(
                 query.padded
             ):  # "Dexter: Resurrection": trackers often drop the colon
@@ -256,7 +256,7 @@ def run(text: str, emit: Callable[[str, Any], None], fresh: bool = False) -> Non
                 for ix in ixs:
                     ask(s["query"], ix)
             else:
-                respell(s["query"], best, s.get("by") or "TMDB")
+                respell(s["query"], best, s.get("by") or "TMDB", s.get("year", ""))
             if best and other:
                 try:
                     titles = tmdb.titles(best["kind"], best["id"])

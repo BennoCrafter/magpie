@@ -97,6 +97,7 @@ def test_spelling_fix(monkeypatch):
         "matches": found["Rick and Morty"],
         "by": "",
         "llm": None,
+        "year": "",
     }
     assert asked == []  # a sure TMDB match needs no LLM
     monkeypatch.setattr(llm, "guess", lambda text, prompt=None, said=None: {"title": "The Mandalorian"})
@@ -162,6 +163,8 @@ def test_best_match():
         "": None,
     }.items():
         assert (best_match(typed, pool) or {}).get("title") == want, typed
+    polar = {**title("movie", 99, "The Polar Express", 2004, 10), "also": ["Der Polarexpress"]}
+    assert best_match("dr ploarxpres", [*pool, polar]) == polar  # typed in German
 
 
 def test_known_titles_list(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
@@ -170,19 +173,54 @@ def test_known_titles_list(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
     from magpie.naming import query
     from magpie.plugins.services import tmdb
 
-    def fetch(path, page, **params):
-        r = {"id": page, "name": path, "vote_count": 5, "media_type": "person" if page == 1 else "tv"}
+    def fetch(path, page, language, **params):
+        name = path if language == "en" or path != "discover/movie" else f"{path} auf Deutsch"
+        r = {"id": page, "name": name, "vote_count": 5, "media_type": "person" if page == 1 else "tv"}
         return {"results": [r if path.startswith("trending") else {**r, "media_type": None}]}
 
     monkeypatch.setattr(tmdb, "fetch", fetch)
+    monkeypatch.setattr(query, "_languages", lambda: ["de"])
     monkeypatch.setattr(
         query, "POOL", (("discover/movie", 1, {}), ("tv/popular", 1, {}), ("trending/all", 2, {}))
     )
     query._refreshing.acquire()
     query._refresh(tmp_path / "titles.json")
     saved = json.loads((tmp_path / "titles.json").read_text())["titles"]
-    assert [(t["kind"], t["title"]) for t in saved] == [
-        ("movie", "discover/movie"),
-        ("tv", "tv/popular"),
-        ("tv", "trending/all"),
+    assert [(t["kind"], t["title"], t["also"]) for t in saved] == [
+        ("movie", "discover/movie", ["discover/movie auf Deutsch"]),
+        ("tv", "tv/popular", []),
+        ("tv", "trending/all", []),
     ]
+
+
+def test_year_after_the_title(monkeypatch: pytest.MonkeyPatch):
+    from conftest import title
+
+    from magpie.naming import query
+    from magpie.plugins.services import tmdb
+
+    found = {
+        "Klaus 2019": [title("movie", 1, "Klaus Major Heuser Band - Solingen 2019", 2020, 0)],
+        "Klaus": [title("movie", 2, "Klaus", 2011, 0), title("movie", 3, "Klaus", 2019, 28)],
+        "Dune 1984": [title("movie", 4, "Barbra Streisand: Becoming an Icon 1942–1984", 2017, 1)],
+        "Dune": [title("movie", 5, "Dune", 2021, 117), title("movie", 6, "Dune", 1984, 25)],
+        "Blade Runner 2049": [title("movie", 7, "Blade Runner 2049", 2017, 42)],
+        "1917": [title("movie", 8, "1917", 2019, 17)],
+        "The Batman (2022)": [title("movie", 10, "The Batman", 2022, 60)],
+        "The Batman": [title("movie", 10, "The Batman", 2022, 60)],
+    }
+    monkeypatch.setattr(tmdb, "search", lambda kind, q, year=None: [dict(r) for r in found.get(q, [])])
+    monkeypatch.setattr(query, "known_titles", lambda: [title("movie", 9, "Inception", 2010, 50)])
+    for typed, want in {
+        "Klaus 2019": ("klaus 2019", "", 3),
+        "Dune (1984)": ("dune 1984", "", 6),  # not the famous one from 2021
+        "Blade Runner 2049": ("blade runner 2049", "", 7),
+        "1917": ("1917", "", 8),
+        "The Batman (2022)": ("the batman 2022", "", 10),
+        "incepton 2010": ("inception 2010", "fuzzy match", 9),
+    }.items():
+        s = query.clean_query(typed)
+        assert (s["query"], s["by"], s["matches"][0]["id"]) == want
+    # nobody knows better: a concert that happens to have the word isn't the title
+    found["Solingen"] = found["Klaus 2019"]
+    assert query.clean_query("Solingen")["by"] == ""
